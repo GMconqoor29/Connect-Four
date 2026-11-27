@@ -1,4 +1,4 @@
-"""Threaded TCP/NDJSON client for Connect Four Online."""
+"""Threaded TCP/NDJSON v2.0 client for Connect Four Online."""
 
 from __future__ import annotations
 
@@ -7,68 +7,250 @@ import json
 import queue
 import socket
 import threading
-import time
 from typing import Any, Callable
+
+from protocol_const import (
+    CMD_PING,
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    ERR_SERVER_ERROR,
+    MAX_LINE_BYTES,
+    MSG_TYPE_ERR,
+    MSG_TYPE_OK,
+    PING_INTERVAL_SEC,
+    RECV_BUF_SIZE,
+)
+
+ResponseCallback = Callable[[dict[str, Any]], None]
 
 
 class NetworkClient:
-    """Socket-owning worker; UI consumes parsed messages from ``incoming``."""
+    """Socket-owning client with dedicated reader and heartbeat threads.
 
-    MAX_LINE_BYTES = 4096
-    PING_INTERVAL = 15.0
+    The UI thread submits commands via :meth:`send_command`, polls
+    :attr:`recv_queue` periodically, and dispatches ``OK``/``ERR`` replies
+    through :meth:`dispatch`.
+    """
 
-    def __init__(self, host: str = "localhost", port: int = 5000) -> None:
-        self.host, self.port = host, port
-        self.incoming: queue.Queue[dict[str, Any]] = queue.Queue()
-        self._outgoing: queue.Queue[dict[str, Any] | None] = queue.Queue()
+    def __init__(
+        self,
+        host: str = DEFAULT_HOST,
+        port: int = DEFAULT_PORT,
+        ping_interval: float = PING_INTERVAL_SEC,
+    ) -> None:
+        self.host = host
+        self.port = port
+        self.ping_interval = ping_interval
+
+        self.recv_queue: queue.Queue[dict[str, Any]] = queue.Queue()
+        self.send_lock = threading.Lock()
+        self.pending: dict[int, tuple[ResponseCallback | None, ResponseCallback | None]] = {}
+
+        self._pending_lock = threading.Lock()
+        self._state_lock = threading.Lock()
         self._ids = itertools.count(1)
-        self._lock = threading.Lock()
-        self._callbacks: dict[int, Callable[[dict[str, Any]], None]] = {}
-        self._thread: threading.Thread | None = None
+
         self._socket: socket.socket | None = None
         self._connected = threading.Event()
-        self._closed = threading.Event()
+        self._logged_in = threading.Event()
+        self._stop_event = threading.Event()
+        self._disconnect_notified = False
+
+        self._reader_thread: threading.Thread | None = None
+        self._ping_thread: threading.Thread | None = None
 
     @property
     def connected(self) -> bool:
+        """Return True while the TCP connection is active."""
         return self._connected.is_set()
 
-    def connect(self, timeout: float = 5.0) -> None:
-        if self._thread and self._thread.is_alive():
-            raise RuntimeError("client is already running")
-        self._closed.clear()
-        self._socket = socket.create_connection((self.host, self.port), timeout=timeout)
-        self._socket.settimeout(0.5)
-        self._connected.set()
-        self._thread = threading.Thread(target=self._run, name="connect-four-network", daemon=True)
-        self._thread.start()
-        self.incoming.put({"type": "CONNECTION", "connected": True})
+    @property
+    def is_logged_in(self) -> bool:
+        """Return True when the session is authenticated and should send PING."""
+        return self._logged_in.is_set()
 
-    def request(self, command: str, callback: Callable[[dict[str, Any]], None] | None = None,
-                **fields: Any) -> int:
+    def set_logged_in(self, logged_in: bool) -> None:
+        """Enable or disable periodic PING heartbeats."""
+        if logged_in:
+            self._logged_in.set()
+        else:
+            self._logged_in.clear()
+
+    def connect(
+        self,
+        host: str | None = None,
+        port: int | None = None,
+        timeout: float = 5.0,
+    ) -> None:
+        """Open a TCP connection and start reader and PING worker threads."""
+        if self._reader_thread and self._reader_thread.is_alive():
+            raise RuntimeError("client is already connected")
+
+        if host is not None:
+            self.host = host
+        if port is not None:
+            self.port = port
+
+        sock = socket.create_connection((self.host, self.port), timeout=timeout)
+        sock.settimeout(None)
+
+        with self._state_lock:
+            self._socket = sock
+            self._stop_event.clear()
+            self._disconnect_notified = False
+            self._logged_in.clear()
+            self._connected.set()
+
+        self._reader_thread = threading.Thread(
+            target=self._reader_loop,
+            args=(sock,),
+            name="connect-four-reader",
+            daemon=True,
+        )
+        self._ping_thread = threading.Thread(
+            target=self._ping_loop,
+            name="connect-four-ping",
+            daemon=True,
+        )
+        self._reader_thread.start()
+        self._ping_thread.start()
+
+    def send_command(
+        self,
+        cmd_type: str,
+        payload: dict[str, Any] | None = None,
+        on_ok: ResponseCallback | None = None,
+        on_err: ResponseCallback | None = None,
+    ) -> int:
+        """Serialize and send an NDJSON command with thread-safe framing."""
         if not self.connected:
-            raise ConnectionError("client is not connected")
-        request_id = next(self._ids)
-        if callback is not None:
-            with self._lock:
-                self._callbacks[request_id] = callback
-        self._outgoing.put({"type": command, "id": request_id, **fields})
-        return request_id
+            raise ConnectionError("Chưa kết nối tới máy chủ.")
 
-    def dispatch(self, message: dict[str, Any]) -> None:
-        """Call a pending response callback on the UI thread; events remain caller-owned."""
+        message: dict[str, Any] = dict(payload) if payload else {}
+        message["type"] = cmd_type
+
+        with self.send_lock:
+            sock = self._socket
+            if sock is None or not self.connected:
+                raise ConnectionError("Kết nối đã đóng.")
+
+            cmd_id = next(self._ids)
+            message["id"] = cmd_id
+            encoded = (
+                json.dumps(message, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                + b"\n"
+            )
+            if len(encoded) > MAX_LINE_BYTES:
+                raise ValueError(f"Thông điệp gửi vượt quá {MAX_LINE_BYTES} byte.")
+
+            if on_ok is not None or on_err is not None:
+                with self._pending_lock:
+                    self.pending[cmd_id] = (on_ok, on_err)
+
+            try:
+                sock.sendall(encoded)
+            except OSError as exc:
+                with self._pending_lock:
+                    self.pending.pop(cmd_id, None)
+                self._handle_disconnect(str(exc), expected=False)
+                raise ConnectionError(str(exc)) from exc
+
+        return cmd_id
+
+    def dispatch(
+        self,
+        message: dict[str, Any],
+        default_on_err: ResponseCallback | None = None,
+    ) -> bool:
+        """Invoke callback for OK/ERR responses on the UI thread.
+
+        Returns True if ``message`` was an OK/ERR response, False for server events.
+        """
+        msg_type = message.get("type")
+        if msg_type not in (MSG_TYPE_OK, MSG_TYPE_ERR):
+            return False
+
         request_id = message.get("id")
-        if message.get("type") in ("OK", "ERR") and isinstance(request_id, int):
-            with self._lock:
-                callback = self._callbacks.pop(request_id, None)
-            if callback:
-                callback(message)
+        on_ok: ResponseCallback | None = None
+        on_err: ResponseCallback | None = None
+        if isinstance(request_id, int) and not isinstance(request_id, bool):
+            with self._pending_lock:
+                on_ok, on_err = self.pending.pop(request_id, (None, None))
 
-    def close(self) -> None:
-        self._closed.set()
-        self._outgoing.put(None)
-        sock = self._socket
-        if sock:
+        if msg_type == MSG_TYPE_OK:
+            if on_ok is not None:
+                on_ok(message)
+        else:
+            if on_err is not None:
+                on_err(message)
+            elif default_on_err is not None:
+                default_on_err(message)
+
+        return True
+
+    def close(self, *, expected: bool = True) -> None:
+        """Close the socket and stop background worker threads."""
+        self._stop_event.set()
+        self._handle_disconnect(None if expected else "closed", expected=expected)
+
+        current = threading.current_thread()
+        for thread in (self._reader_thread, self._ping_thread):
+            if thread is not None and thread is not current and thread.is_alive():
+                thread.join(timeout=1.0)
+        self._reader_thread = None
+        self._ping_thread = None
+
+    def _ping_loop(self) -> None:
+        while not self._stop_event.wait(self.ping_interval):
+            if not self.connected or not self.is_logged_in:
+                continue
+            try:
+                self.send_command(CMD_PING)
+            except (ConnectionError, OSError, ValueError):
+                break
+
+    def _reader_loop(self, sock: socket.socket) -> None:
+        buffer = bytearray()
+        reason: str | None = None
+        try:
+            while not self._stop_event.is_set():
+                chunk = sock.recv(RECV_BUF_SIZE)
+                if not chunk:
+                    reason = "Máy chủ đã đóng kết nối."
+                    break
+                buffer.extend(chunk)
+                while b"\n" in buffer:
+                    raw_line, _, remainder = buffer.partition(b"\n")
+                    buffer = bytearray(remainder)
+                    if len(raw_line) + 1 > MAX_LINE_BYTES:
+                        raise ValueError("Thông điệp từ máy chủ vượt quá 4096 byte.")
+                    stripped = raw_line.rstrip(b"\r")
+                    if not stripped:
+                        continue
+                    parsed = json.loads(stripped.decode("utf-8"))
+                    if not isinstance(parsed, dict) or not isinstance(parsed.get("type"), str):
+                        raise ValueError("Thông điệp từ máy chủ không đúng định dạng JSON object.")
+                    self.recv_queue.put(parsed)
+                if len(buffer) >= MAX_LINE_BYTES:
+                    raise ValueError("Thông điệp chưa kết thúc dòng vượt quá 4096 byte.")
+        except (OSError, ValueError, UnicodeError, json.JSONDecodeError) as exc:
+            if not self._stop_event.is_set():
+                reason = str(exc)
+        finally:
+            expected = self._stop_event.is_set()
+            self._stop_event.set()
+            self._handle_disconnect(None if expected else (reason or "Mất kết nối."), expected=expected)
+
+    def _handle_disconnect(self, reason: str | None, *, expected: bool) -> None:
+        with self._state_lock:
+            already_notified = self._disconnect_notified
+            self._disconnect_notified = True
+            self._connected.clear()
+            self._logged_in.clear()
+            sock = self._socket
+            self._socket = None
+
+        if sock is not None:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
             except OSError:
@@ -77,64 +259,33 @@ class NetworkClient:
                 sock.close()
             except OSError:
                 pass
-        if self._thread and self._thread is not threading.current_thread():
-            self._thread.join(timeout=1.0)
-        self._socket = None
-        self._connected.clear()
 
-    def _run(self) -> None:
-        buffer = bytearray()
-        next_ping = time.monotonic() + self.PING_INTERVAL
-        error: str | None = None
-        try:
-            while not self._closed.is_set():
-                try:
-                    outgoing = self._outgoing.get(timeout=min(0.5, max(0.0, next_ping - time.monotonic())))
-                except queue.Empty:
-                    outgoing = ...
-                if outgoing is None:
-                    break
-                if outgoing is not ...:
-                    self._send(outgoing)
-                if time.monotonic() >= next_ping:
-                    self._send({"type": "PING", "id": next(self._ids)})
-                    next_ping = time.monotonic() + self.PING_INTERVAL
-                try:
-                    data = self._socket.recv(8192) if self._socket else b""
-                except socket.timeout:
-                    continue
-                if not data:
-                    raise ConnectionError("server closed the connection")
-                buffer.extend(data)
-                while b"\n" in buffer:
-                    line, _, remainder = buffer.partition(b"\n")
-                    buffer = bytearray(remainder)
-                    if len(line) + 1 > self.MAX_LINE_BYTES:
-                        raise ValueError("server message exceeds 4096 bytes")
-                    if not line:
-                        continue
-                    message = json.loads(line.rstrip(b"\r").decode("utf-8"))
-                    if not isinstance(message, dict) or not isinstance(message.get("type"), str):
-                        raise ValueError("server message must be a JSON object with a type")
-                    self.incoming.put(message)
-                if len(buffer) >= self.MAX_LINE_BYTES:
-                    raise ValueError("unterminated server message exceeds 4096 bytes")
-        except (OSError, ValueError, UnicodeError, json.JSONDecodeError, ConnectionError) as exc:
-            if not self._closed.is_set():
-                error = str(exc)
-        finally:
-            self._connected.clear()
-            self._closed.set()
-            with self._lock:
-                callbacks, self._callbacks = self._callbacks, {}
-            for request_id in callbacks:
-                self.incoming.put({"type": "ERR", "id": request_id, "reason": error or "disconnected"})
-            self.incoming.put({"type": "CONNECTION", "connected": False, "error": error})
+        if already_notified:
+            return
 
-    def _send(self, message: dict[str, Any]) -> None:
-        payload = json.dumps(message, separators=(",", ":"), ensure_ascii=False).encode("utf-8") + b"\n"
-        if len(payload) > self.MAX_LINE_BYTES:
-            raise ValueError("client message exceeds 4096 bytes")
-        if self._socket is None:
-            raise ConnectionError("socket is closed")
-        self._socket.sendall(payload)
+        with self._pending_lock:
+            pending_items = list(self.pending.items())
+            self.pending.clear()
+
+        err_reason = reason or "disconnected"
+        for cmd_id, (on_ok, on_err) in pending_items:
+            if on_ok is not None or on_err is not None:
+                # Re-register only if caller inspects via dispatch; instead let dispatch resolve
+                with self._pending_lock:
+                    self.pending[cmd_id] = (on_ok, on_err)
+                self.recv_queue.put(
+                    {
+                        "type": MSG_TYPE_ERR,
+                        "id": cmd_id,
+                        "code": ERR_SERVER_ERROR,
+                        "reason": err_reason,
+                    }
+                )
+
+        self.recv_queue.put(
+            {
+                "_internal": "DISCONNECTED",
+                "reason": reason,
+                "expected": expected,
+            }
+        )
