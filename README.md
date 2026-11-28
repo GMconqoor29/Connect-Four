@@ -1,6 +1,6 @@
 # Connect Four Online (Nhóm 11)
 
-Ứng dụng game đối kháng theo lượt **Connect Four Online** (bàn cờ cố định 6 hàng × 7 cột) sử dụng giao thức tầng ứng dụng **NDJSON v2.0** trên nền **TCP**.
+Ứng dụng game đối kháng theo lượt **Connect Four Online** (bàn cờ cố định 6 hàng × 7 cột) sử dụng giao thức tầng ứng dụng **NDJSON v2.1** trên nền **TCP**.
 
 ## Thành viên Nhóm 11
 - **A - Trần Trung Hiếu (20235934):** Network, `poll()`, Session, Lobby (`main.c`, `network.[hc]`, `lobby.[hc]`)
@@ -9,25 +9,43 @@
 
 ---
 
-## Tài liệu dự án
-- [`PLAN.md`](PLAN.md): Kế hoạch tổng thể, kiến trúc hệ thống, thiết kế DB, thuật toán ELO & Bot AI, 32 trường hợp biên và lộ trình.
-- [`protocol_ndjson.md`](protocol_ndjson.md): Đặc tả giao thức tầng ứng dụng NDJSON v2.0 (Bản chuẩn Tiếng Việt).
-- [`protocol_ndjson_en.md`](protocol_ndjson_en.md): Đặc tả giao thức tầng ứng dụng NDJSON v2.0 (Tiếng Anh).
-- [`server_c/protocol.h`](server_c/protocol.h): Header C định nghĩa hằng số, mã lỗi, enum, struct và các hàm kiểm tra giao thức dùng chung.
+## Tài liệu dự án (Chuẩn đồng bộ v2.1)
+- [`PLAN.md`](PLAN.md): Kế hoạch tổng thể v2.1, kiến trúc hệ thống, hợp đồng 7 file `.h`, thiết kế DB, thuật toán ELO & Bot AI, và lộ trình M0–M7 ưu tiên MVP chấm điểm.
+- [`REPORT_2_PLAN.md`](REPORT_2_PLAN.md): Kế hoạch chuẩn bị **Báo cáo Tiến độ Lần 2 (Full System Design)**, bộ sơ đồ I/O, State Machine, ERD, đủ 5 Sequence Diagrams, đặc tả Wireframe 4 màn hình UI và dàn ý 18 slides.
+- [`protocol_ndjson.md`](protocol_ndjson.md): Đặc tả giao thức tầng ứng dụng NDJSON v2.1 (Bản chuẩn Tiếng Việt, kèm danh mục 32 trường hợp biên `#01`–`#32`).
+- [`protocol_ndjson_en.md`](protocol_ndjson_en.md): Đặc tả giao thức tầng ứng dụng NDJSON v2.1 (Tiếng Anh).
+- [`server_c/protocol.h`](server_c/protocol.h): Header C v2.1 định nghĩa hằng số, mã lỗi, enum, struct và các hàm kiểm tra giao thức dùng chung.
 
 ---
 
 ## Hướng dẫn cài đặt và chạy
 
-### 1. Cài đặt thư viện phụ thuộc (Ubuntu / Debian)
+### 1. Cài đặt thư viện phụ thuộc
+
+**Ubuntu / Debian:**
 ```bash
 sudo apt update
-sudo apt install -y build-essential postgresql libpq-dev libcjson-dev python3 python3-pip python3-tk
-pip3 install customtkinter
+sudo apt install -y build-essential pkg-config postgresql libpq-dev libcjson-dev python3 python3-pip python3-venv python3-tk
+```
+
+**Arch Linux:**
+```bash
+sudo pacman -S --needed base-devel pkgconf postgresql postgresql-libs cjson python python-pip tk
+```
+
+**Thư viện Python cho Client GUI:**
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install customtkinter
 ```
 
 ### 2. Khởi tạo cơ sở dữ liệu PostgreSQL
 ```bash
+# (Riêng trên Arch Linux lần đầu cài PostgreSQL: khởi tạo cluster và bật dịch vụ)
+# sudo -iu postgres initdb -D /var/lib/postgres/data
+# sudo systemctl enable --now postgresql
+
 # Tạo database connect_four và nạp bảng + tài khoản Bot (BOT_EASY, BOT_MEDIUM, BOT_HARD)
 sudo -u postgres createdb connect_four
 sudo -u postgres psql -d connect_four -f database/schema.sql
@@ -36,10 +54,11 @@ sudo -u postgres psql -d connect_four -f database/schema.sql
 cp database/db_config.env.example database/db_config.env
 ```
 
-### 3. Biên dịch và chạy Server C
+### 3. Biên dịch, kiểm tra và chạy Server C
 ```bash
 cd server_c
 make check-protocol
+make test
 make
 ./connect4_server
 ```

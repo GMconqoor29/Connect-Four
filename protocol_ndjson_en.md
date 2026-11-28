@@ -1,6 +1,6 @@
 # Application-Layer Protocol Specification: Connect Four Online (NDJSON)
 
-Group 11. Protocol version: **2.0** (migrated from text format to NDJSON)
+Group 11. Protocol version: **2.1** (standardized PostgreSQL match creation ordering, pre-login keep-alive, `LOGIN` credential-first check, and 32 edge-case catalog)
 
 This document is the shared standard between the **server (C)** and the **client (Python)**. Any change must be agreed on by the whole group and updated here before coding.
 
@@ -170,6 +170,7 @@ In the tables below, the "Command" column lists only the fields other than `type
 | `PROFILE` (`user` optional) | `user`, `elo`, `wins`, `losses`, `draws`, `bot_wins`, `bot_losses`, `bot_draws` | 301, 500 |
 
 - If `user` is omitted in `PROFILE`, the server returns the sender's own profile (`wins`, `losses`, `draws` track PvP matches; `bot_wins`, `bot_losses`, `bot_draws` track Bot matches for the **vs Bot** tab).
+- **`LOGIN` security check order:** The server validates format (`ERR 105`) and verifies the password hash in PostgreSQL (`ERR 102`) **before** checking whether the account is already logged in on another connection (`ERR 104`), preventing unauthenticated online-status enumeration.
 - **Blocking registration and login for Bot accounts:**
   - `REGISTER` with a username starting with the reserved system prefix `BOT_` (case-insensitive) is rejected with `ERR 103 username_taken`.
   - System Bot accounts (`BOT_EASY`, `BOT_MEDIUM`, `BOT_HARD`) have `password_hash = NULL` in the DB; any attempt to `LOGIN` to a Bot account is rejected with `ERR 102 bad_credentials`.
@@ -184,7 +185,7 @@ In the tables below, the "Command" column lists only the fields other than `type
 
 The server returns at most **40** players (available players are prioritized).
 
-Event the server sends on its own to players in the lobby when someone's status changes (optional, makes the list update in real time):
+Event the server sends on its own to players in the lobby or waiting rooms (`IDLE`, `IN_ROOM`) when someone's status changes (optional, makes the list update in real time):
 
 ```json
 {"type":"STATUS_CHANGE","user":"hao","status":"IN_GAME"}
@@ -197,7 +198,7 @@ Event the server sends on its own to players in the lobby when someone's status 
 | Command (fields) | Data in `OK` | Errors |
 |---|---|---|
 | `CREATE_ROOM` (`turn_time` optional) | `room_id`, `turn_time` | 101, 400 |
-| `JOIN_ROOM` (`room_id`) | `room_id` | 401, 402 |
+| `JOIN_ROOM` (`room_id`) | `room_id` | 401, 402, 500 |
 | `LEAVE_ROOM` | none | 400 |
 | `LIST_ROOMS` | `rooms`: array of `{"room_id","host","players","status","turn_time"}` where `status` is `WAITING` or `PLAYING` | |
 
@@ -212,25 +213,25 @@ Events:
 ```
 
 - `ROOM_JOINED` is sent to the room host when someone joins the room.
-- `ROOM_LEFT` is sent to the remaining player when someone leaves.
+- `ROOM_LEFT` is reserved for multi-seat room extensions; in Connect Four's 2-player auto-start rooms, a `WAITING` room only ever holds the host alone, so `LEAVE_ROOM` closes the room directly without emitting `ROOM_LEFT`.
 
-**Note:** A Connect Four room holds 2 players. When the guest joins, the server sends `ROOM_JOINED` to the host as a notification, then immediately starts the game automatically with `GAME_START` sent to both sides (the room host plays `RED`, using the room's `turn_time`). `LEAVE_ROOM` is not possible during a game; use `RESIGN`.
+**Note:** A Connect Four room holds 2 players. When the guest sends a valid `JOIN_ROOM`, the server first inserts the match record in PostgreSQL (`ERR 500` on DB error, keeping the room `WAITING`), then replies `OK` to the guest, sends `ROOM_JOINED` to the host, and immediately starts the game with `GAME_START` sent to both sides (the room host plays `RED`, using the room's `turn_time`). `LEAVE_ROOM` is not possible during a game; use `RESIGN`.
 
 ### 6.4 Challenges and Playing against AI Bot
 
 | Command (fields) | Data in `OK` | Errors |
 |---|---|---|
 | `CHALLENGE` (`user`, `turn_time` optional) | none | 101, 301, 302, 304, 400 |
-| `ACCEPT` (`user`) | none, followed by a `GAME_START` event | 303, 400 |
+| `ACCEPT` (`user`) | none, followed by a `GAME_START` event | 303, 400, 500 |
 | `DECLINE` (`user`) | none | 303, 400 |
-| `PLAY_BOT` (`difficulty`, `turn_time` optional) | none, followed by a `GAME_START` event | 101, 400 |
+| `PLAY_BOT` (`difficulty`, `turn_time` optional) | none, followed by a `GAME_START` event | 101, 400, 500 |
 
 - `turn_time`: maximum time per move (in seconds, default **30**, set to **0** for no limit, or between **5 and 120** seconds; values outside this range return `ERR 101`).
 - `difficulty` (in `PLAY_BOT`): required string, must be one of:
   - `"EASY"`: opponent is `"BOT_EASY"` (representative ELO: **800**).
   - `"MEDIUM"`: opponent is `"BOT_MEDIUM"` (representative ELO: **1200**).
   - `"HARD"`: opponent is `"BOT_HARD"` (representative ELO: **1600**).
-  - When a valid `PLAY_BOT` command is received, the server replies with `OK` and immediately sends `GAME_START` (the human player plays `RED` and moves first `first: true`).
+  - For both `ACCEPT` and `PLAY_BOT`, the server `INSERT`s the new match row into PostgreSQL (`RETURNING id`) **before** replying `OK` or changing player states; if the DB fails, the server returns `ERR 500` and preserves lobby/challenge state. Once `game_id` is obtained, the server replies with `OK` and immediately sends `GAME_START` (in the initial Bot game, the human player plays `RED` and moves first `first: true`).
 
 Events (for human challenges):
 
@@ -334,12 +335,12 @@ When a move ends the game, the server first sends `OK` (to the mover) and `OPP_M
 
 ### 6.8 Rematch with the same opponent
 
-| Command | Data in `OK` | Event to the opponent |
-|---|---|---|
-| `REMATCH` | none | `{"type":"REMATCH_OFFERED"}` |
-| `REMATCH_DECLINE` | none | `{"type":"REMATCH_DECLINED","user":"<decliner_name>"}` |
+| Command | Data in `OK` | Event to the opponent | Errors |
+|---|---|---|---|
+| `REMATCH` | none | `{"type":"REMATCH_OFFERED"}` | 301, 400, 500 |
+| `REMATCH_DECLINE` | none | `{"type":"REMATCH_DECLINED","user":"<decliner_name>"}` | 400, 403 |
 
-- When **both** players send `REMATCH`, the server starts a new game with `GAME_START` to both, **swapping piece colors** compared to the previous game. (If the previous opponent was a Bot, sending `REMATCH` immediately starts a new game with that Bot; if the Bot plays `RED` first in the new game, the server immediately sends the Bot's opening `OPP_MOVE` right after `GAME_START`).
+- When **both** players send `REMATCH`, the server inserts the new match in PostgreSQL first (`ERR 500` on DB error), preserves the previous game's `turn_time`, **swaps piece colors** (`RED` ↔ `YELLOW`), replies `OK` to the second sender, and sends `GAME_START` to both. (If the previous opponent was a Bot, sending `REMATCH` immediately starts a new game with that Bot; if the Bot plays `RED` first in the new game, the server immediately sends the Bot's opening `OPP_MOVE` right after `GAME_START`).
 - Sending `REMATCH` a second time while already waiting for the opponent's response returns `ERR 400 invalid_state`.
 - If the opponent has left or quit the application: `REMATCH` returns `ERR 301 player_not_found` (or `ERR 400 invalid_state` if the opponent has entered another room/match).
 - **If, while waiting for a rematch, the opponent disconnects, logs out or leaves the lobby:** the server immediately sends the event `{"type":"REMATCH_DECLINED","user":"<opponent_name>"}` to the waiting side so the client's waiting screen does not hang.
@@ -377,7 +378,7 @@ When an opponent with a close ELO is found, the server sends `GAME_START` to bot
 |---|---|
 | `PING` | none |
 
-- The client should send `PING` every **15 seconds** while logged in.
+- The client sends `PING` every **15 seconds immediately after establishing the TCP connection** (in all states, including `CONNECTED` on the login/registration screen).
 - If the server receives **no data at all** from a connection for **45 seconds**, it considers the connection dead and handles it as a lost connection (see section 7, rule 3).
 
 ---
@@ -387,17 +388,55 @@ When an opponent with a close ELO is found, the server sends `GAME_START` to bot
 1. **Validate every move:** game is not `PAUSED`, correct turn, `col` is an integer from 0 to 6, column not full. If invalid, return `ERR` and **do not change the game state**.
 2. **After every valid move:** check 4 directions (horizontal, vertical, both diagonals) from the piece just dropped on the fixed 6×7 board; if there is no win and the board holds 42 pieces, it is a draw.
 3. **Connection lost mid-game** (socket closed or more than 45 seconds without data): treat it as that player resigning (`reason = DISCONNECT`); the opponent receives `GAME_OVER ... WIN`.
-4. **Duplicate login:** if the account is already logged in, a new `LOGIN` is rejected with `ERR 104`.
+4. **Duplicate login:** validate format (`ERR 105`) and verify the password hash in PostgreSQL (`ERR 102`) first; only after valid credentials, if the account is already online on another socket, reject with `ERR 104`.
 5. **Update ELO** when the game ends (including resignation and connection loss), and only then send `GAME_OVER`:
    - **PvP matches:** `E = 1 / (1 + 10^((R_opponent - R_self)/400))`, `elo_delta = round(K·(S - E))`, `R' = R + elo_delta` where `S` = 1 (win), 0.5 (draw), 0 (loss), `K = 32`.
    - **Bot matches (`BOT_EASY` ELO 800, `BOT_MEDIUM` ELO 1200, `BOT_HARD` ELO 1600) — Option A:** Compute `E` using the Bot's ELO and set `elo_delta = max(0, round(K·(S - E)))`. Winning against a Bot grants ELO points, while losing or drawing never reduces the player's ELO (`elo_delta = 0`). The Bot's own ELO remains fixed.
 6. **Passwords and system accounts:** the server stores passwords hashed (with salt) in PostgreSQL, never in plaintext. Bot accounts (`BOT_EASY`, `BOT_MEDIUM`, `BOT_HARD`) have `password_hash = NULL` and cannot be logged into; `REGISTER` also blocks any username starting with `BOT_` (`ERR 103`).
-7. **Game logging in PostgreSQL (`game_id` from DB):**
-   - Right at `GAME_START`, the server inserts a new row into `matches` (`RETURNING id`) to obtain `game_id`.
+7. **Game logging in PostgreSQL (`game_id` from DB) and DB failure handling:**
+   - On server startup, clean up any incomplete matches left over from a prior crash (`DELETE FROM matches WHERE ended_at IS NULL`).
+   - Before starting a match, the server inserts a new row into `matches` (`RETURNING id`) to obtain `game_id`. If the DB fails, the server attempts `PQreset`, returns `ERR 500 server_error` to the triggering command, and **leaves lobby/room/challenge states unchanged**.
    - When a game ends (`GAME_OVER`, including Bot matches), inside a single transaction: update the match outcome in `matches`, insert all moves into `match_moves`, and update ELO + stats (`wins/losses/draws` or `bot_wins/bot_losses/bot_draws`) in `users` to serve `PROFILE`, `HISTORY` and `GET_GAME`.
-   - If a PostgreSQL query or connection fails while processing a client command, the server returns `ERR 500 server_error`, logs the error, and attempts `PQreset`.
+   - If PostgreSQL fails when finishing a match (`GAME_OVER` is an event, so `ERR 500` cannot be sent), the server `ROLLBACK`s, logs the error, attempts `PQreset`, falls back to `elo_delta = 0` (`new_elo` unchanged), and **still sends `GAME_OVER` + returns players to `IDLE`** so clients are never stranded in `IN_GAME`.
 8. **Malformed lines:** JSON with a syntax error or missing `type`/`id` returns `ERR 107` (with `id` set to `null` if it cannot be read) and **keeps the connection open**, only discarding that line.
-9. **Implementation notes in C:** use a lightweight JSON library (e.g. cJSON) and `libpq` for PostgreSQL. Always check the type of each field before reading its value, and free the JSON object after each message to avoid memory leaks.
+9. **Implementation notes in C:** use cJSON, `libpq` for PostgreSQL, and `CLOCK_MONOTONIC` for all internal timers. Always check each field's type before reading its value, free `cJSON` / `PGresult` on every exit path, and defer socket closure cleanup until the end of each `poll()` iteration.
+
+### 7.1 Catalog of 32 Standard Edge Cases (#01 – #32)
+
+| ID | Category | Edge Case Scenario | Expected Server Behavior |
+|---|---|---|---|
+| **#01** | Framing | Single JSON line split across 2–3 `recv()` calls | Accumulate in `recv_buf`, parse only after `\n` arrives |
+| **#02** | Framing | Single `recv()` containing 3 coalesced JSON lines (with `\r\n`) | Strip `\r`, process all 3 lines sequentially in order |
+| **#03** | Framing | Line exceeding `4096` bytes before `\n` | Reply `ERR 108` (`id: null`), discard bytes until next `\n`, next line works normally |
+| **#04** | Syntax | Invalid JSON syntax, non-object JSON, or missing/wrong-type `"type"` or `"id"` | Reply `ERR 107` (`id: null` or echoed `id`), keep connection open |
+| **#05** | Syntax | `"id" <= 0` vs unrecognized `"type"` string | `id <= 0` returns `ERR 101`; unknown command returns `ERR 100` (checked before `ERR 400`) |
+| **#06** | Auth | `REGISTER` username starting with `BOT_` (case-insensitive, e.g. `bot_1`) | Reject with `ERR 103 username_taken` |
+| **#07** | Auth | `LOGIN` to `BOT_EASY`, `BOT_MEDIUM`, or `BOT_HARD` (`password_hash = NULL`) | Reject with `ERR 102 bad_credentials` |
+| **#08** | Auth | Second `LOGIN` on same socket vs `LOGIN` to online account from another socket | Same socket returns `ERR 400`; other socket checks password first (`102`), then returns `ERR 104` |
+| **#09** | Keep-alive | `>= 45s` of silence in `CONNECTED` or authenticated states | Server closes connection (if `IN_GAME`, forfeits as `DISCONNECT`); client sends `PING` every `15s` from TCP connect |
+| **#10** | Session | `LOGOUT` sent from any authenticated state | Clean up room/challenge/matchmaking/rematch/active match forfeit, flush `OK`, then close socket |
+| **#11** | Arguments | `turn_time` outside `{0} ∪ [5..120]` or non-integer in `CREATE_ROOM`/`CHALLENGE`/`PLAY_BOT` | Reject with `ERR 101 bad_arguments` |
+| **#12** | Rooms | `JOIN_ROOM` non-existent ID vs `PLAYING` room (2 players); `LEAVE_ROOM` while `IN_GAME` | Non-existent returns `ERR 401`; full returns `ERR 402`; `LEAVE_ROOM` mid-game returns `ERR 400` |
+| **#13** | Challenge | Sending `CHALLENGE` to one's own `username` | Reject with `ERR 304 cannot_challenge_self` |
+| **#14** | Challenge | `CHALLENGE` offline/unknown user vs user in `IN_ROOM`/`IN_GAME`/`FIND_MATCH` | Offline/unknown returns `ERR 301`; busy or searching returns `ERR 302` |
+| **#15** | Challenge | Second outgoing `CHALLENGE` while one is pending, or `30s` without response | Duplicate returns `ERR 400`; after `30s` send `CHALLENGE_EXPIRED` to both |
+| **#16** | Challenge | Cross-challenge (A challenged B, then B sends `CHALLENGE` A instead of `ACCEPT`) | Cancel A's challenge (`CHALLENGE_EXPIRED` to A) and return `ERR 400` to B |
+| **#17** | State Transition | Leaving `IDLE` or starting `FIND_MATCH` with pending challenge / rematch | Cancel challenges (`CHALLENGE_EXPIRED`) and invalidate rematch (`REMATCH_DECLINED` if opponent waiting) |
+| **#18** | Matchmaking | Calling other lobby actions during `FIND_MATCH` without `CANCEL_MATCH` (or `CANCEL_MATCH` when idle) | Reject with `ERR 400 invalid_state` |
+| **#19** | Gameplay | Strict `MOVE` error check order without mutating state/clock/offers | `is_paused` (`400`) → wrong turn (`201`) → non-int `col` (`101`) → outside `0..6` (`202`) → full col (`203`) |
+| **#20** | Gameplay | Game-ending `MOVE` (4-in-a-row or 42nd piece) message ordering | Send `OK` to mover → `OPP_MOVE` to opponent → `GAME_OVER` to both |
+| **#21** | Outcome | All 42 cells filled on 6×7 board without 4-in-a-row | `GAME_OVER` with `result: "DRAW"`, `reason: "BOARD_FULL"` |
+| **#22** | Timer | `turn_time` elapsed (`turn_time > 0`, not `PAUSED`) without a valid `MOVE` | Active player gets `LOSS`, opponent gets `WIN`, `reason: "TIMEOUT"` |
+| **#23** | Disconnect | Socket closed or `45s` silence while `IN_GAME` | Disconnected side gets `LOSS`, remaining human opponent gets `GAME_OVER` (`WIN`, `reason: "DISCONNECT"`) |
+| **#24** | Draw | `DRAW_OFFER` vs Bot / while `PAUSED` / duplicate, self `DRAW_ACCEPT`, or subsequent valid `MOVE` | Bot/paused/duplicate returns `ERR 400`; self/none returns `ERR 403`; valid `MOVE` auto-cancels offer |
+| **#25** | Pause | `PAUSE_OFFER` (PvP & Bot), command lock while `PAUSED`, `60s` auto-resume & clock offset | Bot auto-accepts (`PAUSED`); block `MOVE`/`DRAW_OFFER`/`PAUSE_OFFER` (`400`); add `now - pause_start_time` on resume |
+| **#26** | Bot ELO | Option A ELO calculation on win / draw / loss vs `BOT_EASY` (800), `BOT_MEDIUM` (1200), `BOT_HARD` (1600) | `elo_delta = max(0, round(32 * (S - E)))` (never negative), Bot ELO fixed, updates `bot_wins/losses/draws` |
+| **#27** | PvP Rematch | Both send `REMATCH`, duplicate `REMATCH`, or unoffered/self `REMATCH_DECLINE` | Keep previous `turn_time` & swap `RED` ↔ `YELLOW`; duplicate returns `ERR 400`; no offer returns `ERR 403` |
+| **#28** | Bot Rematch | `REMATCH` vs Bot when Bot swaps into `RED` (`first: false` for human) | Send `OK` (`REMATCH`) → `GAME_START` (`color: "YELLOW"`, `first: false`) → Bot's opening `OPP_MOVE` |
+| **#29** | Rematch Abort | Opponent disconnects/leaves `IDLE` while waiting on `REMATCH`, or `REMATCH` after opponent left | Waiting player gets `REMATCH_DECLINED` immediately; calling after disconnect returns `ERR 301` (or `400` if busy) |
+| **#30** | History / Replay | `HISTORY` invalid `limit` (`<1` or `>30`) / `mode`; `GET_GAME` missing or unfinished match | Invalid args return `ERR 101`; missing or `ended_at IS NULL` returns `ERR 404` |
+| **#31** | DB Fail (Start) | PostgreSQL failure on `INSERT INTO matches` during `ACCEPT` / `JOIN_ROOM` / `PLAY_BOT` / `REMATCH` | Attempt `PQreset`, return `ERR 500`, leave all lobby/room/challenge states untouched |
+| **#32** | DB Fail (End) | PostgreSQL transaction failure when recording match result at `GAME_OVER` | `ROLLBACK`, log error, `PQreset`, fall back to `elo_delta = 0`, still emit `GAME_OVER` and return to `IDLE` |
 
 ---
 
