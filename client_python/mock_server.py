@@ -8,16 +8,21 @@ import socket
 import socketserver
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from protocol_const import (
+    BOARD_COLS,
+    BOARD_ROWS,
     BOT_EASY_ELO,
     BOT_HARD_ELO,
     BOT_MEDIUM_ELO,
     BOT_USER_EASY,
     BOT_USER_HARD,
     BOT_USER_MEDIUM,
+    CELL_EMPTY,
+    CELL_RED,
+    CELL_YELLOW,
     CHALLENGE_TIMEOUT_SEC,
     CMD_ACCEPT,
     CMD_CHALLENGE,
@@ -30,24 +35,30 @@ from protocol_const import (
     CMD_LIST_ROOMS,
     CMD_LOGIN,
     CMD_LOGOUT,
+    CMD_MOVE,
     CMD_PING,
     CMD_PROFILE,
     CMD_REGISTER,
+    CMD_SYNC,
     COLOR_RED,
     COLOR_YELLOW,
     DEFAULT_ELO,
     DEFAULT_HOST,
     DEFAULT_PORT,
     DEFAULT_TURN_TIME_SEC,
+    ELO_K_FACTOR,
     ERR_ALREADY_LOGGED_IN,
     ERR_BAD_ARGUMENTS,
     ERR_BAD_CREDENTIALS,
     ERR_CANNOT_CHALLENGE_SELF,
+    ERR_COLUMN_FULL,
+    ERR_INVALID_COLUMN,
     ERR_INVALID_STATE,
     ERR_INVALID_USERNAME_OR_PASSWORD_FORMAT,
     ERR_LINE_TOO_LONG,
     ERR_MALFORMED_JSON,
     ERR_NO_SUCH_CHALLENGE,
+    ERR_NOT_YOUR_TURN,
     ERR_PLAYER_BUSY,
     ERR_PLAYER_NOT_FOUND,
     ERR_ROOM_FULL,
@@ -59,7 +70,9 @@ from protocol_const import (
     EVT_CHALLENGE_DECLINED,
     EVT_CHALLENGE_EXPIRED,
     EVT_CHALLENGED,
+    EVT_GAME_OVER,
     EVT_GAME_START,
+    EVT_OPP_MOVE,
     EVT_ROOM_JOINED,
     EVT_STATUS_CHANGE,
     MAX_LINE_BYTES,
@@ -67,6 +80,13 @@ from protocol_const import (
     MAX_LIST_ROOMS_LIMIT,
     MSG_TYPE_ERR,
     MSG_TYPE_OK,
+    REASON_BOARD_FULL,
+    REASON_CONNECT4,
+    REASON_DISCONNECT,
+    REASON_TIMEOUT,
+    RESULT_DRAW,
+    RESULT_LOSS,
+    RESULT_WIN,
     ROOM_STATUS_PLAYING,
     ROOM_STATUS_WAITING,
     STATUS_IDLE,
@@ -74,6 +94,7 @@ from protocol_const import (
     STATUS_IN_ROOM,
     STATUS_OFFLINE,
     TIMEOUT_SEC,
+    TOTAL_CELLS,
     has_bot_prefix,
     is_known_command,
     is_valid_password,
@@ -129,6 +150,75 @@ class MockChallenge:
     created_at: float
 
 
+@dataclass
+class MockMatch:
+    """In-memory active PvP match state for M3 testing."""
+
+    game_id: int
+    red: str
+    yellow: str
+    room_id: int | None
+    turn_time: int
+    grid: list[list[str]] = field(
+        default_factory=lambda: [["" for _ in range(BOARD_COLS)] for _ in range(BOARD_ROWS)]
+    )
+    current_turn: str = COLOR_RED
+    turn_start: float = 0.0
+    moves: list[int] = field(default_factory=list)
+    finished: bool = False
+
+
+def _check_win(grid: list[list[str]], row: int, col: int, color: str) -> bool:
+    for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        count = 1
+        for sign in (1, -1):
+            nr, nc = row + sign * dr, col + sign * dc
+            while (
+                0 <= nr < BOARD_ROWS
+                and 0 <= nc < BOARD_COLS
+                and grid[nr][nc] == color
+            ):
+                count += 1
+                nr += sign * dr
+                nc += sign * dc
+        if count >= 4:
+            return True
+    return False
+
+
+def _board_to_sync_strings(grid: list[list[str]]) -> list[str]:
+    rows: list[str] = []
+    for server_row in range(BOARD_ROWS - 1, -1, -1):
+        chars = []
+        for col in range(BOARD_COLS):
+            cell = grid[server_row][col]
+            if cell == COLOR_RED:
+                chars.append(CELL_RED)
+            elif cell == COLOR_YELLOW:
+                chars.append(CELL_YELLOW)
+            else:
+                chars.append(CELL_EMPTY)
+        rows.append("".join(chars))
+    return rows
+
+
+def _compute_pvp_elo(
+    red_elo: int, yellow_elo: int, winner_color: str | None
+) -> tuple[int, int]:
+    expected_red = 1.0 / (1.0 + 10.0 ** ((yellow_elo - red_elo) / 400.0))
+    expected_yellow = 1.0 / (1.0 + 10.0 ** ((red_elo - yellow_elo) / 400.0))
+    if winner_color == COLOR_RED:
+        s_red, s_yellow = 1.0, 0.0
+    elif winner_color == COLOR_YELLOW:
+        s_red, s_yellow = 0.0, 1.0
+    else:
+        s_red, s_yellow = 0.5, 0.5
+    return (
+        int(round(ELO_K_FACTOR * (s_red - expected_red))),
+        int(round(ELO_K_FACTOR * (s_yellow - expected_yellow))),
+    )
+
+
 class MockState:
     """Thread-safe shared state across connected mock client handlers."""
 
@@ -160,6 +250,8 @@ class MockState:
         self.next_room_id: int = 1
         self.next_game_id: int = 1
         self.outgoing_challenges: dict[str, MockChallenge] = {}
+        self.matches: dict[int, MockMatch] = {}
+        self.user_match: dict[str, int] = {}
 
     def build_status_broadcasts_locked(
         self,
@@ -242,6 +334,180 @@ class MockState:
         """Sweep expired challenges and send notifications outside the lock."""
         with self.lock:
             deliveries = self.sweep_expired_challenges_locked()
+        _dispatch_deliveries(deliveries)
+
+    def create_pvp_match_locked(
+        self,
+        red_user: str,
+        yellow_user: str,
+        turn_time: int,
+        *,
+        room_id: int | None = None,
+    ) -> tuple[MockMatch, list[tuple[MockHandler, dict[str, Any]]]]:
+        """Create a MockMatch, transition both players to IN_GAME, and queue GAME_START."""
+        game_id = self.next_game_id
+        self.next_game_id += 1
+        match = MockMatch(
+            game_id=game_id,
+            red=red_user,
+            yellow=yellow_user,
+            room_id=room_id,
+            turn_time=turn_time,
+            turn_start=time.monotonic(),
+        )
+        self.matches[game_id] = match
+        self.user_match[red_user] = game_id
+        self.user_match[yellow_user] = game_id
+        self.active_sessions[red_user] = STATUS_IN_GAME
+        self.active_sessions[yellow_user] = STATUS_IN_GAME
+
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        red_handler = self.handlers.get(red_user)
+        yellow_handler = self.handlers.get(yellow_user)
+
+        if room_id is not None and red_handler is not None:
+            deliveries.append((red_handler, {"type": EVT_ROOM_JOINED, "user": yellow_user}))
+
+        if red_handler is not None:
+            deliveries.append(
+                (
+                    red_handler,
+                    {
+                        "type": EVT_GAME_START,
+                        "game_id": game_id,
+                        "opponent": yellow_user,
+                        "color": COLOR_RED,
+                        "first": True,
+                        "turn_time": turn_time,
+                    },
+                )
+            )
+        if yellow_handler is not None:
+            deliveries.append(
+                (
+                    yellow_handler,
+                    {
+                        "type": EVT_GAME_START,
+                        "game_id": game_id,
+                        "opponent": red_user,
+                        "color": COLOR_YELLOW,
+                        "first": False,
+                        "turn_time": turn_time,
+                    },
+                )
+            )
+        deliveries.extend(
+            self.build_status_broadcasts_locked(
+                red_user, STATUS_IN_GAME, exclude={red_user, yellow_user}
+            )
+        )
+        deliveries.extend(
+            self.build_status_broadcasts_locked(
+                yellow_user, STATUS_IN_GAME, exclude={red_user, yellow_user}
+            )
+        )
+        return match, deliveries
+
+    def finish_match_locked(
+        self,
+        match: MockMatch,
+        winner_color: str | None,
+        reason: str,
+    ) -> list[tuple[MockHandler, dict[str, Any]]]:
+        """Finalize a MockMatch, update ELO/stats, clean room, and queue GAME_OVER."""
+        if match.finished:
+            return []
+        match.finished = True
+        self.matches.pop(match.game_id, None)
+        self.user_match.pop(match.red, None)
+        self.user_match.pop(match.yellow, None)
+
+        if match.room_id is not None:
+            self.rooms.pop(match.room_id, None)
+            self.user_room.pop(match.red, None)
+            self.user_room.pop(match.yellow, None)
+
+        red_record = self.users.get(match.red)
+        yellow_record = self.users.get(match.yellow)
+        red_elo = red_record.elo if red_record is not None else DEFAULT_ELO
+        yellow_elo = yellow_record.elo if yellow_record is not None else DEFAULT_ELO
+        red_delta, yellow_delta = _compute_pvp_elo(red_elo, yellow_elo, winner_color)
+
+        if winner_color == COLOR_RED:
+            red_res, yellow_res = RESULT_WIN, RESULT_LOSS
+        elif winner_color == COLOR_YELLOW:
+            red_res, yellow_res = RESULT_LOSS, RESULT_WIN
+        else:
+            red_res, yellow_res = RESULT_DRAW, RESULT_DRAW
+
+        if red_record is not None:
+            red_record.elo += red_delta
+            if red_res == RESULT_WIN:
+                red_record.wins += 1
+            elif red_res == RESULT_LOSS:
+                red_record.losses += 1
+            else:
+                red_record.draws += 1
+            red_new_elo = red_record.elo
+        else:
+            red_new_elo = red_elo + red_delta
+
+        if yellow_record is not None:
+            yellow_record.elo += yellow_delta
+            if yellow_res == RESULT_WIN:
+                yellow_record.wins += 1
+            elif yellow_res == RESULT_LOSS:
+                yellow_record.losses += 1
+            else:
+                yellow_record.draws += 1
+            yellow_new_elo = yellow_record.elo
+        else:
+            yellow_new_elo = yellow_elo + yellow_delta
+
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        for uname, res, delta, new_elo in (
+            (match.red, red_res, red_delta, red_new_elo),
+            (match.yellow, yellow_res, yellow_delta, yellow_new_elo),
+        ):
+            if uname in self.active_sessions:
+                self.active_sessions[uname] = STATUS_IDLE
+                handler = self.handlers.get(uname)
+                if handler is not None:
+                    deliveries.append(
+                        (
+                            handler,
+                            {
+                                "type": EVT_GAME_OVER,
+                                "game_id": match.game_id,
+                                "result": res,
+                                "reason": reason,
+                                "elo_delta": delta,
+                                "new_elo": new_elo,
+                            },
+                        )
+                    )
+                deliveries.extend(self.build_status_broadcasts_locked(uname, STATUS_IDLE))
+        return deliveries
+
+    def sweep_timed_out_matches_locked(
+        self, now: float | None = None
+    ) -> list[tuple[MockHandler, dict[str, Any]]]:
+        """Finish matches whose active turn exceeded ``turn_time`` (must hold lock)."""
+        if now is None:
+            now = time.monotonic()
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        for match in list(self.matches.values()):
+            if match.finished or match.turn_time <= 0:
+                continue
+            if now - match.turn_start >= float(match.turn_time):
+                winner = COLOR_YELLOW if match.current_turn == COLOR_RED else COLOR_RED
+                deliveries.extend(self.finish_match_locked(match, winner, REASON_TIMEOUT))
+        return deliveries
+
+    def sweep_timed_out_matches(self) -> None:
+        """Sweep timed-out matches and deliver notifications outside the lock."""
+        with self.lock:
+            deliveries = self.sweep_timed_out_matches_locked()
         _dispatch_deliveries(deliveries)
 
 
@@ -348,6 +614,15 @@ class MockHandler(socketserver.BaseRequestHandler):
 
             deliveries.extend(self.state.cancel_challenges_involving_locked(username))
 
+            match_id = self.state.user_match.get(username)
+            if match_id is not None:
+                match = self.state.matches.get(match_id)
+                if match is not None and not match.finished:
+                    winner = COLOR_YELLOW if match.red == username else COLOR_RED
+                    deliveries.extend(
+                        self.state.finish_match_locked(match, winner, REASON_DISCONNECT)
+                    )
+
             room_id = self.state.user_room.pop(username, None)
             if room_id is not None:
                 room = self.state.rooms.pop(room_id, None)
@@ -449,6 +724,12 @@ class MockHandler(socketserver.BaseRequestHandler):
             return False
         if cmd_type == CMD_DECLINE:
             self._handle_decline(cmd_id, request)
+            return False
+        if cmd_type == CMD_MOVE:
+            self._handle_move(cmd_id, request)
+            return False
+        if cmd_type == CMD_SYNC:
+            self._handle_sync(cmd_id)
             return False
 
         self._send_json(_err(cmd_id, ERR_INVALID_STATE))
@@ -655,48 +936,10 @@ class MockHandler(socketserver.BaseRequestHandler):
             room.guest = guest
             room.status = ROOM_STATUS_PLAYING
             self.state.user_room[guest] = room_id
-            self.state.active_sessions[host] = STATUS_IN_GAME
-            self.state.active_sessions[guest] = STATUS_IN_GAME
-
-            game_id = self.state.next_game_id
-            self.state.next_game_id += 1
-
-            host_handler = self.state.handlers.get(host)
-            if host_handler is not None:
-                deliveries.append((host_handler, {"type": EVT_ROOM_JOINED, "user": guest}))
-                deliveries.append(
-                    (
-                        host_handler,
-                        {
-                            "type": EVT_GAME_START,
-                            "game_id": game_id,
-                            "opponent": guest,
-                            "color": COLOR_RED,
-                            "first": True,
-                            "turn_time": room.turn_time,
-                        },
-                    )
-                )
-
-            guest_game_start = {
-                "type": EVT_GAME_START,
-                "game_id": game_id,
-                "opponent": host,
-                "color": COLOR_YELLOW,
-                "first": False,
-                "turn_time": room.turn_time,
-            }
-            deliveries.append((self, guest_game_start))
-            deliveries.extend(
-                self.state.build_status_broadcasts_locked(
-                    host, STATUS_IN_GAME, exclude={host, guest}
-                )
+            _match, match_deliveries = self.state.create_pvp_match_locked(
+                host, guest, room.turn_time, room_id=room_id
             )
-            deliveries.extend(
-                self.state.build_status_broadcasts_locked(
-                    guest, STATUS_IN_GAME, exclude={host, guest}
-                )
-            )
+            deliveries.extend(match_deliveries)
 
         self._send_json(_ok(cmd_id, CMD_JOIN_ROOM, room_id=room_id))
         _dispatch_deliveries(deliveries)
@@ -812,49 +1055,10 @@ class MockHandler(socketserver.BaseRequestHandler):
                     deliveries.extend(self.state.cancel_challenges_involving_locked(challenger))
                     deliveries.extend(self.state.cancel_challenges_involving_locked(accepter))
 
-                    self.state.active_sessions[challenger] = STATUS_IN_GAME
-                    self.state.active_sessions[accepter] = STATUS_IN_GAME
-                    game_id = self.state.next_game_id
-                    self.state.next_game_id += 1
-
-                    c_handler = self.state.handlers.get(challenger)
-                    if c_handler is not None:
-                        deliveries.append(
-                            (
-                                c_handler,
-                                {
-                                    "type": EVT_GAME_START,
-                                    "game_id": game_id,
-                                    "opponent": accepter,
-                                    "color": COLOR_RED,
-                                    "first": True,
-                                    "turn_time": ch.turn_time,
-                                },
-                            )
-                        )
-                    deliveries.append(
-                        (
-                            self,
-                            {
-                                "type": EVT_GAME_START,
-                                "game_id": game_id,
-                                "opponent": challenger,
-                                "color": COLOR_YELLOW,
-                                "first": False,
-                                "turn_time": ch.turn_time,
-                            },
-                        )
+                    _match, match_deliveries = self.state.create_pvp_match_locked(
+                        challenger, accepter, ch.turn_time, room_id=None
                     )
-                    deliveries.extend(
-                        self.state.build_status_broadcasts_locked(
-                            challenger, STATUS_IN_GAME, exclude={challenger, accepter}
-                        )
-                    )
-                    deliveries.extend(
-                        self.state.build_status_broadcasts_locked(
-                            accepter, STATUS_IN_GAME, exclude={challenger, accepter}
-                        )
-                    )
+                    deliveries.extend(match_deliveries)
 
         if error_code is not None:
             self._send_json(_err(cmd_id, error_code))
@@ -903,6 +1107,94 @@ class MockHandler(socketserver.BaseRequestHandler):
         self._send_json(_ok(cmd_id, CMD_DECLINE))
         _dispatch_deliveries(deliveries)
 
+    def _handle_move(self, cmd_id: int, request: dict[str, Any]) -> None:
+        assert self.username is not None
+        sender = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        ok_payload: dict[str, Any] | None = None
+        error_code: int | None = None
+
+        with self.state.lock:
+            match_id = self.state.user_match.get(sender)
+            match = self.state.matches.get(match_id) if match_id is not None else None
+            if (
+                self.state.active_sessions.get(sender) != STATUS_IN_GAME
+                or match is None
+                or match.finished
+            ):
+                error_code = ERR_INVALID_STATE
+            else:
+                my_color = COLOR_RED if match.red == sender else COLOR_YELLOW
+                opp_user = match.yellow if my_color == COLOR_RED else match.red
+                if match.current_turn != my_color:
+                    error_code = ERR_NOT_YOUR_TURN
+                else:
+                    col = request.get("col")
+                    if not _is_strict_int(col):
+                        error_code = ERR_BAD_ARGUMENTS
+                    elif not (0 <= col < BOARD_COLS):
+                        error_code = ERR_INVALID_COLUMN
+                    elif match.grid[BOARD_ROWS - 1][col] != "":
+                        error_code = ERR_COLUMN_FULL
+                    else:
+                        placed_row = -1
+                        for r in range(BOARD_ROWS):
+                            if match.grid[r][col] == "":
+                                match.grid[r][col] = my_color
+                                placed_row = r
+                                break
+                        match.moves.append(col)
+                        match.turn_start = time.monotonic()
+                        ok_payload = _ok(cmd_id, CMD_MOVE, col=col, row=placed_row)
+
+                        opp_handler = self.state.handlers.get(opp_user)
+                        if opp_handler is not None:
+                            deliveries.append(
+                                (
+                                    opp_handler,
+                                    {"type": EVT_OPP_MOVE, "col": col, "row": placed_row},
+                                )
+                            )
+
+                        if _check_win(match.grid, placed_row, col, my_color):
+                            deliveries.extend(
+                                self.state.finish_match_locked(match, my_color, REASON_CONNECT4)
+                            )
+                        elif len(match.moves) >= TOTAL_CELLS:
+                            deliveries.extend(
+                                self.state.finish_match_locked(match, None, REASON_BOARD_FULL)
+                            )
+                        else:
+                            match.current_turn = (
+                                COLOR_YELLOW if my_color == COLOR_RED else COLOR_RED
+                            )
+
+        if error_code is not None:
+            self._send_json(_err(cmd_id, error_code))
+            return
+
+        assert ok_payload is not None
+        self._send_json(ok_payload)
+        _dispatch_deliveries(deliveries)
+
+    def _handle_sync(self, cmd_id: int) -> None:
+        assert self.username is not None
+        sender = self.username
+        with self.state.lock:
+            match_id = self.state.user_match.get(sender)
+            match = self.state.matches.get(match_id) if match_id is not None else None
+            if (
+                self.state.active_sessions.get(sender) != STATUS_IN_GAME
+                or match is None
+                or match.finished
+            ):
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
+            board_rows = _board_to_sync_strings(match.grid)
+            turn = match.current_turn
+
+        self._send_json(_ok(cmd_id, CMD_SYNC, board=board_rows, turn=turn))
+
 
 class MockServer(socketserver.ThreadingTCPServer):
     """Multi-threaded TCP server holding a shared :class:`MockState`."""
@@ -932,6 +1224,7 @@ class MockServer(socketserver.ThreadingTCPServer):
         interval = min(0.25, max(0.05, self.state.challenge_timeout / 4.0))
         while not self._stop_sweeper.wait(interval):
             self.state.sweep_expired_challenges()
+            self.state.sweep_timed_out_matches()
 
     def register_connection(self, sock: socket.socket) -> None:
         with self._conns_lock:

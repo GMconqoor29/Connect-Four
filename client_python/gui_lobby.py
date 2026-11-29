@@ -1503,3 +1503,21 @@ class LobbyFrame(ctk.CTkFrame):
 
         if hasattr(self.app, "on_game_start"):
             self.app.on_game_start(msg)
+
+    def return_from_match(self, new_elo: int | None = None) -> None:
+        """Restore IDLE lobby state after returning from BoardFrame."""
+        self._current_room_id = None
+        self._local_status = STATUS_IDLE
+        self._set_outgoing_challenge(None)
+        if new_elo is not None:
+            self.elo = int(new_elo)
+        if self.username in self.players_data:
+            self.players_data[self.username]["status"] = STATUS_IDLE
+            if new_elo is not None:
+                self.players_data[self.username]["elo"] = self.elo
+        self._update_header()
+        self._update_banners()
+        self._render_players()
+        self._render_rooms()
+        self.refresh_players()
+        self.refresh_rooms()

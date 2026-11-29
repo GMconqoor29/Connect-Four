@@ -16,15 +16,15 @@ if str(_CLIENT_DIR) not in sys.path:
 import customtkinter as ctk
 
 from gui_auth import AuthFrame
+from gui_board import BoardFrame
 from gui_lobby import LobbyFrame
 from network_client import NetworkClient
 from protocol_const import (
     CMD_LOGOUT,
-    COLOR_RED,
     DEFAULT_ELO,
     DEFAULT_HOST,
     DEFAULT_PORT,
-    DEFAULT_TURN_TIME_SEC,
+    EVT_STATUS_CHANGE,
     format_error_message,
 )
 
@@ -59,6 +59,7 @@ class ConnectFourApp(ctk.CTk):
         self.frames: dict[str, ctk.CTkFrame] = {
             "auth": AuthFrame(self, app=self, on_login_success=self.on_login_success),
             "lobby": LobbyFrame(self, app=self),
+            "board": BoardFrame(self, app=self),
         }
         self._active_frame_name = ""
         self.show_frame("auth")
@@ -118,29 +119,40 @@ class ConnectFourApp(ctk.CTk):
         self.show_frame("lobby")
 
     def on_game_start(self, msg: dict[str, Any]) -> None:
-        """Week 2 M2 hook for GAME_START (replaced by gui_board.py in Week 3)."""
+        """Switch to BoardFrame and initialize board state from GAME_START."""
         self.last_game_start = dict(msg)
-        game_id = msg.get("game_id", "?")
-        opponent = msg.get("opponent", "?")
-        color = msg.get("color", COLOR_RED)
-        first = bool(msg.get("first", False))
-        turn_time = int(msg.get("turn_time", DEFAULT_TURN_TIME_SEC))
+        opponent = str(msg.get("opponent", "Đối thủ"))
+        opp_elo: int | None = None
+        lobby_frame = self.frames.get("lobby")
+        if isinstance(lobby_frame, LobbyFrame):
+            opp_info = lobby_frame.players_data.get(opponent)
+            if isinstance(opp_info, dict) and isinstance(opp_info.get("elo"), int):
+                opp_elo = int(opp_info["elo"])
 
-        color_vi = "Đỏ (RED)" if color == COLOR_RED else "Vàng (YELLOW)"
-        turn_vi = "Đi trước" if first else "Đi sau"
-        timer_vi = "Không giới hạn" if turn_time == 0 else f"{turn_time} giây / lượt"
-
-        messagebox.showinfo(
-            "Trận đấu bắt đầu (Mốc M2)",
-            (
-                f"Đã ghép trận thành công!\n\n"
-                f"• Mã ván (game_id): #{game_id}\n"
-                f"• Đối thủ: {opponent}\n"
-                f"• Màu quân: {color_vi} ({turn_vi})\n"
-                f"• Thời gian mỗi lượt: {timer_vi}\n\n"
-                f"Giao diện Bàn cờ 6×7 (gui_board.py) sẽ được tích hợp ở Tuần 3."
-            ),
+        board_frame = self.frames["board"]
+        assert isinstance(board_frame, BoardFrame)
+        board_frame.start_match(
+            msg,
+            my_username=self.current_user or "",
+            my_elo=self.current_elo,
+            opp_elo=opp_elo,
         )
+        self.show_frame("board")
+
+    def on_game_over_elo_update(self, new_elo: int) -> None:
+        """Update cached ELO immediately when GAME_OVER arrives."""
+        self.current_elo = new_elo
+
+    def return_to_lobby(self) -> None:
+        """Clean up BoardFrame and return to LobbyFrame with refreshed data."""
+        board_frame = self.frames.get("board")
+        if isinstance(board_frame, BoardFrame):
+            board_frame.cleanup()
+
+        lobby_frame = self.frames.get("lobby")
+        if isinstance(lobby_frame, LobbyFrame):
+            lobby_frame.return_from_match(new_elo=self.current_elo)
+        self.show_frame("lobby")
 
     def logout(self) -> None:
         """Send LOGOUT to server and return cleanly to AuthFrame."""
@@ -159,10 +171,16 @@ class ConnectFourApp(ctk.CTk):
         except ConnectionError:
             self._finish_logout()
 
-    def _finish_logout(self) -> None:
+    def _cleanup_all_frames(self) -> None:
+        board_frame = self.frames.get("board")
+        if isinstance(board_frame, BoardFrame):
+            board_frame.cleanup()
         lobby_frame = self.frames.get("lobby")
         if isinstance(lobby_frame, LobbyFrame):
             lobby_frame.cleanup()
+
+    def _finish_logout(self) -> None:
+        self._cleanup_all_frames()
 
         self.client.close(expected=True)
         self.current_user = None
@@ -188,6 +206,10 @@ class ConnectFourApp(ctk.CTk):
             handler = getattr(active_frame, "on_server_event", None)
             if callable(handler):
                 handler(msg)
+            if self._active_frame_name == "board" and msg.get("type") == EVT_STATUS_CHANGE:
+                lobby_frame = self.frames.get("lobby")
+                if isinstance(lobby_frame, LobbyFrame):
+                    lobby_frame.on_server_event(msg)
 
         if self.winfo_exists():
             self._poll_after_id = self.after(self.POLL_INTERVAL_MS, self._poll_queue)
@@ -207,9 +229,7 @@ class ConnectFourApp(ctk.CTk):
         if expected:
             return
 
-        lobby_frame = self.frames.get("lobby")
-        if isinstance(lobby_frame, LobbyFrame):
-            lobby_frame.cleanup()
+        self._cleanup_all_frames()
 
         reason = msg.get("reason") or "Mất kết nối tới máy chủ."
         auth_frame = self.frames["auth"]
@@ -231,9 +251,7 @@ class ConnectFourApp(ctk.CTk):
                 pass
             self._poll_after_id = None
 
-        lobby_frame = self.frames.get("lobby")
-        if isinstance(lobby_frame, LobbyFrame):
-            lobby_frame.cleanup()
+        self._cleanup_all_frames()
 
         self.client.close(expected=True)
         self.destroy()
