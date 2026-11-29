@@ -22,6 +22,7 @@ from protocol_const import (
     DEFAULT_HOST,
     DEFAULT_PORT,
     DEFAULT_TURN_TIME_SEC,
+    ERR_SERVER_ERROR,
     EVT_CHALLENGE_DECLINED,
     EVT_CHALLENGE_EXPIRED,
     EVT_CHALLENGED,
@@ -517,13 +518,14 @@ class IncomingChallengeDialog(ctk.CTkToplevel):
         self._on_decline = on_decline
         self._on_close_cb = on_close
         self._closed = False
+        self._busy = False
         self._timer_id: str | None = None
 
         self.title("Lời mời thách đấu")
         self.resizable(False, False)
         self.transient(master.winfo_toplevel())
-        _center_toplevel(self, master, 380, 220)
-        self.protocol("WM_DELETE_WINDOW", self._handle_decline)
+        _center_toplevel(self, master, 380, 250)
+        self.protocol("WM_DELETE_WINDOW", self._on_window_close)
 
         self.grid_columnconfigure(0, weight=1)
         card = ctk.CTkFrame(self, corner_radius=12)
@@ -551,10 +553,20 @@ class IncomingChallengeDialog(ctk.CTkToplevel):
             font=ctk.CTkFont(size=12),
             text_color="#93C5FD",
         )
-        self.countdown_label.grid(row=2, column=0, padx=18, pady=(0, 14))
+        self.countdown_label.grid(row=2, column=0, padx=18, pady=(0, 8))
+
+        self.status_label = ctk.CTkLabel(
+            card,
+            text="",
+            wraplength=320,
+            justify="center",
+            font=ctk.CTkFont(size=12),
+            text_color="#F87171",
+        )
+        self.status_label.grid(row=3, column=0, padx=18, pady=(0, 10))
 
         btn_row = ctk.CTkFrame(card, fg_color="transparent")
-        btn_row.grid(row=3, column=0, padx=18, pady=(0, 16), sticky="ew")
+        btn_row.grid(row=4, column=0, padx=18, pady=(0, 16), sticky="ew")
         btn_row.grid_columnconfigure((0, 1), weight=1)
 
         self.decline_btn = ctk.CTkButton(
@@ -578,6 +590,24 @@ class IncomingChallengeDialog(ctk.CTkToplevel):
 
         self._timer_id = self.after(1000, self._tick)
 
+    def set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        if self._closed or not self.winfo_exists():
+            return
+        state = "disabled" if busy else "normal"
+        self.accept_btn.configure(state=state)
+        self.decline_btn.configure(state=state)
+
+    def show_error(self, message: str) -> None:
+        if self._closed or not self.winfo_exists():
+            return
+        self.status_label.configure(text=message)
+
+    def _on_window_close(self) -> None:
+        if self._busy:
+            return
+        self._handle_decline()
+
     def _tick(self) -> None:
         self._timer_id = None
         if self._closed or not self.winfo_exists():
@@ -590,20 +620,18 @@ class IncomingChallengeDialog(ctk.CTkToplevel):
         self._timer_id = self.after(1000, self._tick)
 
     def _handle_accept(self) -> None:
-        self.accept_btn.configure(state="disabled")
-        self.decline_btn.configure(state="disabled")
-        cb = self._on_accept
-        challenger = self.challenger
-        self.close_safely()
-        cb(challenger)
+        if self._busy or self._closed:
+            return
+        self.set_busy(True)
+        self.show_error("")
+        self._on_accept(self.challenger)
 
     def _handle_decline(self) -> None:
-        self.accept_btn.configure(state="disabled")
-        self.decline_btn.configure(state="disabled")
-        cb = self._on_decline
-        challenger = self.challenger
-        self.close_safely()
-        cb(challenger)
+        if self._busy or self._closed:
+            return
+        self.set_busy(True)
+        self.show_error("")
+        self._on_decline(self.challenger)
 
     def close_safely(self) -> None:
         if self._closed:
@@ -1130,7 +1158,7 @@ class LobbyFrame(ctk.CTkFrame):
     # ------------------------------------------------------------------
 
     def refresh_players(self) -> None:
-        if not self.app.client.connected:
+        if not self.app.client.connected or self._local_status not in (STATUS_IDLE, STATUS_IN_ROOM):
             return
         try:
             self.app.client.send_command(
@@ -1157,7 +1185,7 @@ class LobbyFrame(ctk.CTkFrame):
         self._render_players()
 
     def refresh_rooms(self) -> None:
-        if not self.app.client.connected:
+        if not self.app.client.connected or self._local_status not in (STATUS_IDLE, STATUS_IN_ROOM):
             return
         try:
             self.app.client.send_command(
@@ -1311,35 +1339,68 @@ class LobbyFrame(ctk.CTkFrame):
         self._set_outgoing_challenge(target_user)
         self.show_notice(f"Đã gửi lời thách đấu tới {target_user}.", color="#93C5FD")
 
+    def _close_incoming_dialog(self, challenger: str) -> None:
+        dlg = self._incoming_dialogs.get(challenger)
+        if dlg is not None:
+            dlg.close_safely()
+
+    def _on_challenge_reply_err(self, challenger: str, msg: dict[str, Any]) -> None:
+        dlg = self._incoming_dialogs.get(challenger)
+        if (
+            msg.get("code") == ERR_SERVER_ERROR
+            and dlg is not None
+            and not dlg._closed
+            and dlg.winfo_exists()
+        ):
+            err_text = format_error_message(msg.get("code"), msg.get("reason"))
+            dlg.set_busy(False)
+            dlg.show_error(err_text)
+            self.show_notice(err_text, color="#F87171")
+            return
+        self._close_incoming_dialog(challenger)
+        self._on_command_err(msg)
+
     def _send_accept_challenge(self, challenger: str) -> None:
         if not self.app.client.connected:
+            self._close_incoming_dialog(challenger)
             return
         try:
             self.app.client.send_command(
                 CMD_ACCEPT,
                 {"user": challenger},
-                on_ok=lambda _m: self.show_notice(
-                    f"Đã chấp nhận thách đấu từ {challenger}. Đang vào trận...", color="#34D399"
-                ),
-                on_err=self._on_command_err,
+                on_ok=lambda _m: self._on_accept_challenge_ok(challenger),
+                on_err=lambda m: self._on_challenge_reply_err(challenger, m),
             )
         except ConnectionError as exc:
+            self._close_incoming_dialog(challenger)
             self.show_notice(f"Lỗi chấp nhận thách đấu: {exc}", color="#F87171")
+
+    def _on_accept_challenge_ok(self, challenger: str) -> None:
+        self._close_incoming_dialog(challenger)
+        self.show_notice(
+            f"Đã chấp nhận thách đấu từ {challenger}. Đang vào trận...", color="#34D399"
+        )
 
     def _send_decline_challenge(self, challenger: str) -> None:
         if not self.app.client.connected:
+            self._close_incoming_dialog(challenger)
             return
         try:
             self.app.client.send_command(
                 CMD_DECLINE,
                 {"user": challenger},
-                on_ok=lambda _m: self.show_notice(
-                    f"Đã từ chối lời thách đấu của {challenger}.", color="#93C5FD"
-                ),
-                on_err=self._on_command_err,
+                on_ok=lambda _m: self._on_decline_challenge_ok(challenger),
+                on_err=lambda m: self._on_challenge_reply_err(challenger, m),
             )
         except ConnectionError as exc:
+            self._close_incoming_dialog(challenger)
             self.show_notice(f"Lỗi từ chối thách đấu: {exc}", color="#F87171")
+
+    def _on_decline_challenge_ok(self, challenger: str) -> None:
+        self._close_incoming_dialog(challenger)
+        self.show_notice(
+            f"Đã từ chối lời thách đấu của {challenger}.", color="#93C5FD"
+        )
 
     def _on_command_err(self, msg: dict[str, Any]) -> None:
         text = format_error_message(msg.get("code"), msg.get("reason"))

@@ -1,4 +1,4 @@
-"""Stateful NDJSON v2.0 TCP mock server for developing and testing client_python."""
+"""Stateful NDJSON v2.1 TCP mock server for developing and testing client_python."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from protocol_const import (
-    ALL_COMMANDS,
     BOT_EASY_ELO,
     BOT_HARD_ELO,
     BOT_MEDIUM_ELO,
@@ -74,7 +73,9 @@ from protocol_const import (
     STATUS_IN_GAME,
     STATUS_IN_ROOM,
     STATUS_OFFLINE,
+    TIMEOUT_SEC,
     has_bot_prefix,
+    is_known_command,
     is_valid_password,
     is_valid_turn_time,
     is_valid_username,
@@ -131,9 +132,14 @@ class MockChallenge:
 class MockState:
     """Thread-safe shared state across connected mock client handlers."""
 
-    def __init__(self, challenge_timeout: float = float(CHALLENGE_TIMEOUT_SEC)) -> None:
+    def __init__(
+        self,
+        challenge_timeout: float = float(CHALLENGE_TIMEOUT_SEC),
+        idle_timeout: float | None = float(TIMEOUT_SEC),
+    ) -> None:
         self.lock = threading.Lock()
         self.challenge_timeout = challenge_timeout
+        self.idle_timeout = idle_timeout
         self.users: dict[str, MockUser] = {
             "hieu": MockUser(username="hieu", password="123456"),
             "hao": MockUser(username="hao", password="123456"),
@@ -162,12 +168,12 @@ class MockState:
         *,
         exclude: set[str] | None = None,
     ) -> list[tuple[MockHandler, dict[str, Any]]]:
-        """Collect STATUS_CHANGE events for all IDLE sessions (must hold lock)."""
+        """Collect STATUS_CHANGE events for IDLE and IN_ROOM sessions (must hold lock)."""
         payload = {"type": EVT_STATUS_CHANGE, "user": changed_user, "status": status}
         skipped = exclude if exclude is not None else {changed_user}
         deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
         for uname, st in self.active_sessions.items():
-            if uname in skipped or st != STATUS_IDLE:
+            if uname in skipped or st not in (STATUS_IDLE, STATUS_IN_ROOM):
                 continue
             handler = self.handlers.get(uname)
             if handler is not None:
@@ -266,7 +272,7 @@ def _is_strict_int(value: Any) -> bool:
 
 
 class MockHandler(socketserver.BaseRequestHandler):
-    """Per-connection NDJSON v2.0 handler implementing framing, auth, and Week 2 lobby."""
+    """Per-connection NDJSON v2.1 handler implementing framing, auth, and Week 2 lobby."""
 
     def setup(self) -> None:
         self.state: MockState = self.server.state  # type: ignore[attr-defined]
@@ -278,11 +284,21 @@ class MockHandler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
         buffer = bytearray()
         discarding_oversized = False
+        last_active = time.monotonic()
+        idle_timeout = self.state.idle_timeout
+        if idle_timeout is not None:
+            self.request.settimeout(min(0.25, max(0.02, idle_timeout / 4.0)))
         try:
             while True:
-                chunk = self.request.recv(MAX_LINE_BYTES)
+                try:
+                    chunk = self.request.recv(MAX_LINE_BYTES)
+                except socket.timeout:
+                    if idle_timeout is not None and time.monotonic() - last_active >= idle_timeout:
+                        break
+                    continue
                 if not chunk:
                     break
+                last_active = time.monotonic()
 
                 if discarding_oversized:
                     newline_idx = chunk.find(b"\n")
@@ -382,7 +398,7 @@ class MockHandler(socketserver.BaseRequestHandler):
             self._send_json(_err(cmd_id, ERR_MALFORMED_JSON))
             return False
 
-        if cmd_type not in ALL_COMMANDS:
+        if not is_known_command(cmd_type):
             self._send_json(_err(cmd_id, ERR_UNKNOWN_COMMAND))
             return False
 
@@ -530,7 +546,14 @@ class MockHandler(socketserver.BaseRequestHandler):
         self._send_json(_ok(cmd_id, CMD_PROFILE, **profile))
 
     def _handle_list_players(self, cmd_id: int) -> None:
+        assert self.username is not None
         with self.state.lock:
+            if self.state.active_sessions.get(self.username) not in (
+                STATUS_IDLE,
+                STATUS_IN_ROOM,
+            ):
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
             entries = sorted(
                 self.state.active_sessions.items(),
                 key=lambda item: (_STATUS_PRIORITY.get(item[1], 99), item[0]),
@@ -548,7 +571,14 @@ class MockHandler(socketserver.BaseRequestHandler):
         self._send_json(_ok(cmd_id, CMD_LIST_PLAYERS, players=players))
 
     def _handle_list_rooms(self, cmd_id: int) -> None:
+        assert self.username is not None
         with self.state.lock:
+            if self.state.active_sessions.get(self.username) not in (
+                STATUS_IDLE,
+                STATUS_IN_ROOM,
+            ):
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
             rooms = [
                 {
                     "room_id": r.room_id,

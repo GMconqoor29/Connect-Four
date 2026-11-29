@@ -12,6 +12,7 @@ from protocol_const import (
     DEFAULT_ELO,
     DEFAULT_HOST,
     DEFAULT_PORT,
+    PROTOCOL_VERSION,
     format_error_message,
     validate_auth_input,
 )
@@ -55,7 +56,7 @@ class AuthFrame(ctk.CTkFrame):
 
         subtitle = ctk.CTkLabel(
             self._card,
-            text="Nhóm 11 — NDJSON v2.0 Client",
+            text=f"Nhóm 11 — NDJSON v{PROTOCOL_VERSION} Client",
             font=ctk.CTkFont(size=12),
             text_color=("gray45", "gray65"),
         )

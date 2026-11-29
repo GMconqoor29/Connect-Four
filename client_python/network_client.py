@@ -1,4 +1,4 @@
-"""Threaded TCP/NDJSON v2.0 client for Connect Four Online."""
+"""Threaded TCP/NDJSON v2.1 client for Connect Four Online."""
 
 from __future__ import annotations
 
@@ -66,11 +66,11 @@ class NetworkClient:
 
     @property
     def is_logged_in(self) -> bool:
-        """Return True when the session is authenticated and should send PING."""
+        """Return True when the session has completed LOGIN authentication."""
         return self._logged_in.is_set()
 
     def set_logged_in(self, logged_in: bool) -> None:
-        """Enable or disable periodic PING heartbeats."""
+        """Track session authentication state (PING runs from connect regardless)."""
         if logged_in:
             self._logged_in.set()
         else:
@@ -202,7 +202,7 @@ class NetworkClient:
 
     def _ping_loop(self) -> None:
         while not self._stop_event.wait(self.ping_interval):
-            if not self.connected or not self.is_logged_in:
+            if not self.connected:
                 continue
             try:
                 self.send_command(CMD_PING)

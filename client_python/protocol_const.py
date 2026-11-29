@@ -1,4 +1,4 @@
-"""Shared NDJSON v2.0 protocol constants, error mappings, and validators.
+"""Shared NDJSON v2.1 protocol constants, error mappings, and validators.
 
 Synchronized with ``server_c/protocol.h`` and ``protocol_ndjson.md``.
 """
@@ -11,7 +11,7 @@ import re
 # 1. Protocol Version & Transport Configuration
 # ---------------------------------------------------------------------------
 
-PROTOCOL_VERSION = "2.0"
+PROTOCOL_VERSION = "2.1"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 5000
 
@@ -349,6 +349,25 @@ def validate_auth_input(username: str, password: str, *, is_register: bool = Fal
     if not is_valid_password(password):
         return "Mật khẩu phải dài 6–32 ký tự và không được chứa khoảng trắng."
     return None
+
+
+def is_known_command(cmd: str) -> bool:
+    """Return True if cmd matches one of the 31 protocol client commands."""
+    return isinstance(cmd, str) and cmd in ALL_COMMANDS
+
+
+def opposite_color(color: str) -> str:
+    """Return opposite piece color ('RED' <-> 'YELLOW'), or '' otherwise."""
+    if color == COLOR_RED:
+        return COLOR_YELLOW
+    if color == COLOR_YELLOW:
+        return COLOR_RED
+    return ""
+
+
+def is_bot_user(username: str) -> bool:
+    """Return True if username is one of the 3 built-in system bot accounts."""
+    return isinstance(username, str) and username in BOT_USERS.values()
 
 
 def format_error_message(code: int | None, reason: str | None = None) -> str:
