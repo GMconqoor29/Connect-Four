@@ -7,6 +7,7 @@ import json
 import socket
 import socketserver
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,7 +19,14 @@ from protocol_const import (
     BOT_USER_EASY,
     BOT_USER_HARD,
     BOT_USER_MEDIUM,
+    CHALLENGE_TIMEOUT_SEC,
+    CMD_ACCEPT,
+    CMD_CHALLENGE,
     CMD_CHANGEPASS,
+    CMD_CREATE_ROOM,
+    CMD_DECLINE,
+    CMD_JOIN_ROOM,
+    CMD_LEAVE_ROOM,
     CMD_LIST_PLAYERS,
     CMD_LIST_ROOMS,
     CMD_LOGIN,
@@ -26,30 +34,57 @@ from protocol_const import (
     CMD_PING,
     CMD_PROFILE,
     CMD_REGISTER,
+    COLOR_RED,
+    COLOR_YELLOW,
     DEFAULT_ELO,
     DEFAULT_HOST,
     DEFAULT_PORT,
+    DEFAULT_TURN_TIME_SEC,
     ERR_ALREADY_LOGGED_IN,
     ERR_BAD_ARGUMENTS,
     ERR_BAD_CREDENTIALS,
+    ERR_CANNOT_CHALLENGE_SELF,
     ERR_INVALID_STATE,
     ERR_INVALID_USERNAME_OR_PASSWORD_FORMAT,
     ERR_LINE_TOO_LONG,
     ERR_MALFORMED_JSON,
+    ERR_NO_SUCH_CHALLENGE,
+    ERR_PLAYER_BUSY,
     ERR_PLAYER_NOT_FOUND,
+    ERR_ROOM_FULL,
+    ERR_ROOM_NOT_FOUND,
     ERR_UNKNOWN_COMMAND,
     ERR_USERNAME_TAKEN,
     ERR_WRONG_OLD_PASSWORD,
     ERROR_REASONS,
+    EVT_CHALLENGE_DECLINED,
+    EVT_CHALLENGE_EXPIRED,
+    EVT_CHALLENGED,
+    EVT_GAME_START,
+    EVT_ROOM_JOINED,
+    EVT_STATUS_CHANGE,
     MAX_LINE_BYTES,
     MAX_LIST_PLAYERS_LIMIT,
+    MAX_LIST_ROOMS_LIMIT,
     MSG_TYPE_ERR,
     MSG_TYPE_OK,
+    ROOM_STATUS_PLAYING,
+    ROOM_STATUS_WAITING,
     STATUS_IDLE,
+    STATUS_IN_GAME,
+    STATUS_IN_ROOM,
+    STATUS_OFFLINE,
     has_bot_prefix,
     is_valid_password,
+    is_valid_turn_time,
     is_valid_username,
 )
+
+_STATUS_PRIORITY = {
+    STATUS_IDLE: 0,
+    STATUS_IN_ROOM: 1,
+    STATUS_IN_GAME: 2,
+}
 
 
 @dataclass
@@ -68,19 +103,149 @@ class MockUser:
     is_bot: bool = False
 
 
+@dataclass
+class MockRoom:
+    """In-memory lobby room."""
+
+    room_id: int
+    host: str
+    guest: str | None = None
+    status: str = ROOM_STATUS_WAITING
+    turn_time: int = DEFAULT_TURN_TIME_SEC
+
+    @property
+    def player_count(self) -> int:
+        return 2 if self.guest is not None else 1
+
+
+@dataclass
+class MockChallenge:
+    """Pending 1-on-1 challenge from ``challenger`` to ``target``."""
+
+    challenger: str
+    target: str
+    turn_time: int
+    created_at: float
+
+
 class MockState:
     """Thread-safe shared state across connected mock client handlers."""
 
-    def __init__(self) -> None:
+    def __init__(self, challenge_timeout: float = float(CHALLENGE_TIMEOUT_SEC)) -> None:
         self.lock = threading.Lock()
+        self.challenge_timeout = challenge_timeout
         self.users: dict[str, MockUser] = {
             "hieu": MockUser(username="hieu", password="123456"),
             "hao": MockUser(username="hao", password="123456"),
-            BOT_USER_EASY: MockUser(username=BOT_USER_EASY, password=None, elo=BOT_EASY_ELO, is_bot=True),
-            BOT_USER_MEDIUM: MockUser(username=BOT_USER_MEDIUM, password=None, elo=BOT_MEDIUM_ELO, is_bot=True),
-            BOT_USER_HARD: MockUser(username=BOT_USER_HARD, password=None, elo=BOT_HARD_ELO, is_bot=True),
+            BOT_USER_EASY: MockUser(
+                username=BOT_USER_EASY, password=None, elo=BOT_EASY_ELO, is_bot=True
+            ),
+            BOT_USER_MEDIUM: MockUser(
+                username=BOT_USER_MEDIUM, password=None, elo=BOT_MEDIUM_ELO, is_bot=True
+            ),
+            BOT_USER_HARD: MockUser(
+                username=BOT_USER_HARD, password=None, elo=BOT_HARD_ELO, is_bot=True
+            ),
         }
         self.active_sessions: dict[str, str] = {}
+        self.handlers: dict[str, MockHandler] = {}
+        self.rooms: dict[int, MockRoom] = {}
+        self.user_room: dict[str, int] = {}
+        self.next_room_id: int = 1
+        self.next_game_id: int = 1
+        self.outgoing_challenges: dict[str, MockChallenge] = {}
+
+    def build_status_broadcasts_locked(
+        self,
+        changed_user: str,
+        status: str,
+        *,
+        exclude: set[str] | None = None,
+    ) -> list[tuple[MockHandler, dict[str, Any]]]:
+        """Collect STATUS_CHANGE events for all IDLE sessions (must hold lock)."""
+        payload = {"type": EVT_STATUS_CHANGE, "user": changed_user, "status": status}
+        skipped = exclude if exclude is not None else {changed_user}
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        for uname, st in self.active_sessions.items():
+            if uname in skipped or st != STATUS_IDLE:
+                continue
+            handler = self.handlers.get(uname)
+            if handler is not None:
+                deliveries.append((handler, payload))
+        return deliveries
+
+    def cancel_challenges_involving_locked(
+        self,
+        username: str,
+        *,
+        notify_self: bool = False,
+    ) -> list[tuple[MockHandler, dict[str, Any]]]:
+        """Cancel all outgoing/incoming challenges for ``username`` (must hold lock)."""
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        to_delete: list[str] = []
+
+        for challenger, ch in self.outgoing_challenges.items():
+            if ch.challenger != username and ch.target != username:
+                continue
+            to_delete.append(challenger)
+            peer = ch.target if ch.challenger == username else ch.challenger
+            peer_handler = self.handlers.get(peer)
+            if peer_handler is not None:
+                deliveries.append(
+                    (peer_handler, {"type": EVT_CHALLENGE_EXPIRED, "user": username})
+                )
+            if notify_self:
+                self_handler = self.handlers.get(username)
+                if self_handler is not None:
+                    deliveries.append(
+                        (self_handler, {"type": EVT_CHALLENGE_EXPIRED, "user": peer})
+                    )
+
+        for challenger in to_delete:
+            self.outgoing_challenges.pop(challenger, None)
+
+        return deliveries
+
+    def sweep_expired_challenges_locked(
+        self, now: float | None = None
+    ) -> list[tuple[MockHandler, dict[str, Any]]]:
+        """Expire challenges exceeding ``challenge_timeout`` (must hold lock)."""
+        if now is None:
+            now = time.monotonic()
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        expired: list[MockChallenge] = []
+        for ch in list(self.outgoing_challenges.values()):
+            if now - ch.created_at >= self.challenge_timeout:
+                expired.append(ch)
+                self.outgoing_challenges.pop(ch.challenger, None)
+
+        for ch in expired:
+            c_handler = self.handlers.get(ch.challenger)
+            if c_handler is not None:
+                deliveries.append(
+                    (c_handler, {"type": EVT_CHALLENGE_EXPIRED, "user": ch.target})
+                )
+            t_handler = self.handlers.get(ch.target)
+            if t_handler is not None:
+                deliveries.append(
+                    (t_handler, {"type": EVT_CHALLENGE_EXPIRED, "user": ch.challenger})
+                )
+        return deliveries
+
+    def sweep_expired_challenges(self) -> None:
+        """Sweep expired challenges and send notifications outside the lock."""
+        with self.lock:
+            deliveries = self.sweep_expired_challenges_locked()
+        _dispatch_deliveries(deliveries)
+
+
+def _dispatch_deliveries(deliveries: list[tuple[MockHandler, dict[str, Any]]]) -> None:
+    """Send queued NDJSON messages safely without holding shared state lock."""
+    for handler, message in deliveries:
+        try:
+            handler._send_json(message)
+        except OSError:
+            pass
 
 
 def _ok(cmd_id: int, cmd: str, **fields: Any) -> dict[str, Any]:
@@ -101,7 +266,7 @@ def _is_strict_int(value: Any) -> bool:
 
 
 class MockHandler(socketserver.BaseRequestHandler):
-    """Per-connection NDJSON v2.0 handler implementing framing and Week 1 auth."""
+    """Per-connection NDJSON v2.0 handler implementing framing, auth, and Week 2 lobby."""
 
     def setup(self) -> None:
         self.state: MockState = self.server.state  # type: ignore[attr-defined]
@@ -154,10 +319,38 @@ class MockHandler(socketserver.BaseRequestHandler):
                 self.server.unregister_connection(self.request)  # type: ignore[attr-defined]
 
     def _cleanup_session(self) -> None:
-        if self.username is not None:
-            with self.state.lock:
-                self.state.active_sessions.pop(self.username, None)
-            self.username = None
+        username = self.username
+        if username is None:
+            return
+        self.username = None
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        with self.state.lock:
+            if self.state.handlers.get(username) is self:
+                self.state.handlers.pop(username, None)
+            was_active = username in self.state.active_sessions
+            self.state.active_sessions.pop(username, None)
+
+            deliveries.extend(self.state.cancel_challenges_involving_locked(username))
+
+            room_id = self.state.user_room.pop(username, None)
+            if room_id is not None:
+                room = self.state.rooms.pop(room_id, None)
+                if room is not None:
+                    other = room.guest if room.host == username else room.host
+                    if other is not None:
+                        self.state.user_room.pop(other, None)
+                        if other in self.state.active_sessions:
+                            self.state.active_sessions[other] = STATUS_IDLE
+                            deliveries.extend(
+                                self.state.build_status_broadcasts_locked(other, STATUS_IDLE)
+                            )
+
+            if was_active:
+                deliveries.extend(
+                    self.state.build_status_broadcasts_locked(username, STATUS_OFFLINE)
+                )
+
+        _dispatch_deliveries(deliveries)
 
     def _send_json(self, obj: dict[str, Any]) -> None:
         payload = json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8") + b"\n"
@@ -221,7 +414,25 @@ class MockHandler(socketserver.BaseRequestHandler):
             self._handle_list_players(cmd_id)
             return False
         if cmd_type == CMD_LIST_ROOMS:
-            self._send_json(_ok(cmd_id, CMD_LIST_ROOMS, rooms=[]))
+            self._handle_list_rooms(cmd_id)
+            return False
+        if cmd_type == CMD_CREATE_ROOM:
+            self._handle_create_room(cmd_id, request)
+            return False
+        if cmd_type == CMD_JOIN_ROOM:
+            self._handle_join_room(cmd_id, request)
+            return False
+        if cmd_type == CMD_LEAVE_ROOM:
+            self._handle_leave_room(cmd_id)
+            return False
+        if cmd_type == CMD_CHALLENGE:
+            self._handle_challenge(cmd_id, request)
+            return False
+        if cmd_type == CMD_ACCEPT:
+            self._handle_accept(cmd_id, request)
+            return False
+        if cmd_type == CMD_DECLINE:
+            self._handle_decline(cmd_id, request)
             return False
 
         self._send_json(_err(cmd_id, ERR_INVALID_STATE))
@@ -256,6 +467,7 @@ class MockHandler(socketserver.BaseRequestHandler):
             self._send_json(_err(cmd_id, ERR_INVALID_USERNAME_OR_PASSWORD_FORMAT))
             return
 
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
         with self.state.lock:
             record = self.state.users.get(user)
             if record is None or record.is_bot or record.password != password:
@@ -265,10 +477,13 @@ class MockHandler(socketserver.BaseRequestHandler):
                 self._send_json(_err(cmd_id, ERR_ALREADY_LOGGED_IN))
                 return
             self.state.active_sessions[user] = STATUS_IDLE
+            self.state.handlers[user] = self
             self.username = user
             elo = record.elo
+            deliveries = self.state.build_status_broadcasts_locked(user, STATUS_IDLE)
 
         self._send_json(_ok(cmd_id, CMD_LOGIN, elo=elo))
+        _dispatch_deliveries(deliveries)
 
     def _handle_changepass(self, cmd_id: int, request: dict[str, Any]) -> None:
         old_pass = request.get("old")
@@ -316,15 +531,347 @@ class MockHandler(socketserver.BaseRequestHandler):
 
     def _handle_list_players(self, cmd_id: int) -> None:
         with self.state.lock:
+            entries = sorted(
+                self.state.active_sessions.items(),
+                key=lambda item: (_STATUS_PRIORITY.get(item[1], 99), item[0]),
+            )[:MAX_LIST_PLAYERS_LIMIT]
             players = [
                 {
                     "user": uname,
-                    "elo": self.state.users[uname].elo if uname in self.state.users else DEFAULT_ELO,
+                    "elo": self.state.users[uname].elo
+                    if uname in self.state.users
+                    else DEFAULT_ELO,
                     "status": status,
                 }
-                for uname, status in list(self.state.active_sessions.items())[:MAX_LIST_PLAYERS_LIMIT]
+                for uname, status in entries
             ]
         self._send_json(_ok(cmd_id, CMD_LIST_PLAYERS, players=players))
+
+    def _handle_list_rooms(self, cmd_id: int) -> None:
+        with self.state.lock:
+            rooms = [
+                {
+                    "room_id": r.room_id,
+                    "host": r.host,
+                    "players": r.player_count,
+                    "status": r.status,
+                    "turn_time": r.turn_time,
+                }
+                for r in sorted(self.state.rooms.values(), key=lambda rm: rm.room_id)[
+                    :MAX_LIST_ROOMS_LIMIT
+                ]
+            ]
+        self._send_json(_ok(cmd_id, CMD_LIST_ROOMS, rooms=rooms))
+
+    def _handle_create_room(self, cmd_id: int, request: dict[str, Any]) -> None:
+        if "turn_time" in request:
+            turn_time = request["turn_time"]
+            if not _is_strict_int(turn_time) or not is_valid_turn_time(turn_time):
+                self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+                return
+        else:
+            turn_time = DEFAULT_TURN_TIME_SEC
+
+        assert self.username is not None
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        with self.state.lock:
+            if self.state.active_sessions.get(self.username) != STATUS_IDLE:
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
+
+            deliveries.extend(self.state.sweep_expired_challenges_locked())
+            deliveries.extend(self.state.cancel_challenges_involving_locked(self.username))
+
+            room_id = self.state.next_room_id
+            self.state.next_room_id += 1
+            room = MockRoom(room_id=room_id, host=self.username, turn_time=turn_time)
+            self.state.rooms[room_id] = room
+            self.state.user_room[self.username] = room_id
+            self.state.active_sessions[self.username] = STATUS_IN_ROOM
+            deliveries.extend(
+                self.state.build_status_broadcasts_locked(self.username, STATUS_IN_ROOM)
+            )
+
+        self._send_json(_ok(cmd_id, CMD_CREATE_ROOM, room_id=room_id, turn_time=turn_time))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_join_room(self, cmd_id: int, request: dict[str, Any]) -> None:
+        room_id = request.get("room_id")
+        if not _is_strict_int(room_id) or room_id <= 0:
+            self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+            return
+
+        assert self.username is not None
+        guest = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        with self.state.lock:
+            if self.state.active_sessions.get(guest) != STATUS_IDLE:
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
+
+            room = self.state.rooms.get(room_id)
+            if room is None:
+                self._send_json(_err(cmd_id, ERR_ROOM_NOT_FOUND))
+                return
+            if room.status != ROOM_STATUS_WAITING or room.guest is not None:
+                self._send_json(_err(cmd_id, ERR_ROOM_FULL))
+                return
+
+            host = room.host
+            deliveries.extend(self.state.sweep_expired_challenges_locked())
+            deliveries.extend(self.state.cancel_challenges_involving_locked(guest))
+            deliveries.extend(self.state.cancel_challenges_involving_locked(host))
+
+            room.guest = guest
+            room.status = ROOM_STATUS_PLAYING
+            self.state.user_room[guest] = room_id
+            self.state.active_sessions[host] = STATUS_IN_GAME
+            self.state.active_sessions[guest] = STATUS_IN_GAME
+
+            game_id = self.state.next_game_id
+            self.state.next_game_id += 1
+
+            host_handler = self.state.handlers.get(host)
+            if host_handler is not None:
+                deliveries.append((host_handler, {"type": EVT_ROOM_JOINED, "user": guest}))
+                deliveries.append(
+                    (
+                        host_handler,
+                        {
+                            "type": EVT_GAME_START,
+                            "game_id": game_id,
+                            "opponent": guest,
+                            "color": COLOR_RED,
+                            "first": True,
+                            "turn_time": room.turn_time,
+                        },
+                    )
+                )
+
+            guest_game_start = {
+                "type": EVT_GAME_START,
+                "game_id": game_id,
+                "opponent": host,
+                "color": COLOR_YELLOW,
+                "first": False,
+                "turn_time": room.turn_time,
+            }
+            deliveries.append((self, guest_game_start))
+            deliveries.extend(
+                self.state.build_status_broadcasts_locked(
+                    host, STATUS_IN_GAME, exclude={host, guest}
+                )
+            )
+            deliveries.extend(
+                self.state.build_status_broadcasts_locked(
+                    guest, STATUS_IN_GAME, exclude={host, guest}
+                )
+            )
+
+        self._send_json(_ok(cmd_id, CMD_JOIN_ROOM, room_id=room_id))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_leave_room(self, cmd_id: int) -> None:
+        assert self.username is not None
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        with self.state.lock:
+            if self.state.active_sessions.get(self.username) != STATUS_IN_ROOM:
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
+            room_id = self.state.user_room.pop(self.username, None)
+            if room_id is not None:
+                room = self.state.rooms.get(room_id)
+                if room is not None and room.status == ROOM_STATUS_WAITING:
+                    self.state.rooms.pop(room_id, None)
+            self.state.active_sessions[self.username] = STATUS_IDLE
+            deliveries.extend(
+                self.state.build_status_broadcasts_locked(self.username, STATUS_IDLE)
+            )
+
+        self._send_json(_ok(cmd_id, CMD_LEAVE_ROOM))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_challenge(self, cmd_id: int, request: dict[str, Any]) -> None:
+        target = request.get("user")
+        if not isinstance(target, str) or not target:
+            self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+            return
+        if "turn_time" in request:
+            turn_time = request["turn_time"]
+            if not _is_strict_int(turn_time) or not is_valid_turn_time(turn_time):
+                self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+                return
+        else:
+            turn_time = DEFAULT_TURN_TIME_SEC
+
+        assert self.username is not None
+        sender = self.username
+        if target == sender:
+            self._send_json(_err(cmd_id, ERR_CANNOT_CHALLENGE_SELF))
+            return
+
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        error_code: int | None = None
+        with self.state.lock:
+            deliveries.extend(self.state.sweep_expired_challenges_locked())
+
+            if self.state.active_sessions.get(sender) != STATUS_IDLE:
+                error_code = ERR_INVALID_STATE
+            elif sender in self.state.outgoing_challenges:
+                error_code = ERR_INVALID_STATE
+            elif target not in self.state.active_sessions:
+                error_code = ERR_PLAYER_NOT_FOUND
+            else:
+                cross = self.state.outgoing_challenges.get(target)
+                if cross is not None and cross.target == sender:
+                    self.state.outgoing_challenges.pop(target, None)
+                    target_handler = self.state.handlers.get(target)
+                    if target_handler is not None:
+                        deliveries.append(
+                            (target_handler, {"type": EVT_CHALLENGE_EXPIRED, "user": sender})
+                        )
+                    error_code = ERR_INVALID_STATE
+                elif self.state.active_sessions.get(target) != STATUS_IDLE:
+                    error_code = ERR_PLAYER_BUSY
+                else:
+                    self.state.outgoing_challenges[sender] = MockChallenge(
+                        challenger=sender,
+                        target=target,
+                        turn_time=turn_time,
+                        created_at=time.monotonic(),
+                    )
+                    target_handler = self.state.handlers.get(target)
+                    if target_handler is not None:
+                        deliveries.append(
+                            (target_handler, {"type": EVT_CHALLENGED, "from": sender})
+                        )
+
+        if error_code is not None:
+            self._send_json(_err(cmd_id, error_code))
+            _dispatch_deliveries(deliveries)
+            return
+
+        self._send_json(_ok(cmd_id, CMD_CHALLENGE))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_accept(self, cmd_id: int, request: dict[str, Any]) -> None:
+        challenger = request.get("user")
+        if not isinstance(challenger, str) or not challenger:
+            self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+            return
+
+        assert self.username is not None
+        accepter = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        error_code: int | None = None
+
+        with self.state.lock:
+            deliveries.extend(self.state.sweep_expired_challenges_locked())
+
+            if self.state.active_sessions.get(accepter) != STATUS_IDLE:
+                error_code = ERR_INVALID_STATE
+            else:
+                ch = self.state.outgoing_challenges.get(challenger)
+                if ch is None or ch.target != accepter:
+                    error_code = ERR_NO_SUCH_CHALLENGE
+                elif self.state.active_sessions.get(challenger) != STATUS_IDLE:
+                    self.state.outgoing_challenges.pop(challenger, None)
+                    error_code = ERR_NO_SUCH_CHALLENGE
+                else:
+                    self.state.outgoing_challenges.pop(challenger, None)
+                    deliveries.extend(self.state.cancel_challenges_involving_locked(challenger))
+                    deliveries.extend(self.state.cancel_challenges_involving_locked(accepter))
+
+                    self.state.active_sessions[challenger] = STATUS_IN_GAME
+                    self.state.active_sessions[accepter] = STATUS_IN_GAME
+                    game_id = self.state.next_game_id
+                    self.state.next_game_id += 1
+
+                    c_handler = self.state.handlers.get(challenger)
+                    if c_handler is not None:
+                        deliveries.append(
+                            (
+                                c_handler,
+                                {
+                                    "type": EVT_GAME_START,
+                                    "game_id": game_id,
+                                    "opponent": accepter,
+                                    "color": COLOR_RED,
+                                    "first": True,
+                                    "turn_time": ch.turn_time,
+                                },
+                            )
+                        )
+                    deliveries.append(
+                        (
+                            self,
+                            {
+                                "type": EVT_GAME_START,
+                                "game_id": game_id,
+                                "opponent": challenger,
+                                "color": COLOR_YELLOW,
+                                "first": False,
+                                "turn_time": ch.turn_time,
+                            },
+                        )
+                    )
+                    deliveries.extend(
+                        self.state.build_status_broadcasts_locked(
+                            challenger, STATUS_IN_GAME, exclude={challenger, accepter}
+                        )
+                    )
+                    deliveries.extend(
+                        self.state.build_status_broadcasts_locked(
+                            accepter, STATUS_IN_GAME, exclude={challenger, accepter}
+                        )
+                    )
+
+        if error_code is not None:
+            self._send_json(_err(cmd_id, error_code))
+            _dispatch_deliveries(deliveries)
+            return
+
+        self._send_json(_ok(cmd_id, CMD_ACCEPT))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_decline(self, cmd_id: int, request: dict[str, Any]) -> None:
+        challenger = request.get("user")
+        if not isinstance(challenger, str) or not challenger:
+            self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+            return
+
+        assert self.username is not None
+        decliner = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        error_code: int | None = None
+
+        with self.state.lock:
+            deliveries.extend(self.state.sweep_expired_challenges_locked())
+
+            if self.state.active_sessions.get(decliner) != STATUS_IDLE:
+                error_code = ERR_INVALID_STATE
+            else:
+                ch = self.state.outgoing_challenges.get(challenger)
+                if ch is None or ch.target != decliner:
+                    error_code = ERR_NO_SUCH_CHALLENGE
+                else:
+                    self.state.outgoing_challenges.pop(challenger, None)
+                    c_handler = self.state.handlers.get(challenger)
+                    if c_handler is not None:
+                        deliveries.append(
+                            (
+                                c_handler,
+                                {"type": EVT_CHALLENGE_DECLINED, "user": decliner},
+                            )
+                        )
+
+        if error_code is not None:
+            self._send_json(_err(cmd_id, error_code))
+            _dispatch_deliveries(deliveries)
+            return
+
+        self._send_json(_ok(cmd_id, CMD_DECLINE))
+        _dispatch_deliveries(deliveries)
 
 
 class MockServer(socketserver.ThreadingTCPServer):
@@ -342,7 +889,19 @@ class MockServer(socketserver.ThreadingTCPServer):
         self.state = state if state is not None else MockState()
         self._conns_lock = threading.Lock()
         self._connections: set[socket.socket] = set()
+        self._stop_sweeper = threading.Event()
         super().__init__(server_address, RequestHandlerClass)
+        self._sweeper_thread = threading.Thread(
+            target=self._challenge_sweeper_loop,
+            name="mock-challenge-sweeper",
+            daemon=True,
+        )
+        self._sweeper_thread.start()
+
+    def _challenge_sweeper_loop(self) -> None:
+        interval = min(0.25, max(0.05, self.state.challenge_timeout / 4.0))
+        while not self._stop_sweeper.wait(interval):
+            self.state.sweep_expired_challenges()
 
     def register_connection(self, sock: socket.socket) -> None:
         with self._conns_lock:
@@ -353,6 +912,9 @@ class MockServer(socketserver.ThreadingTCPServer):
             self._connections.discard(sock)
 
     def server_close(self) -> None:
+        self._stop_sweeper.set()
+        if self._sweeper_thread.is_alive():
+            self._sweeper_thread.join(timeout=1.0)
         with self._conns_lock:
             conns = list(self._connections)
             self._connections.clear()

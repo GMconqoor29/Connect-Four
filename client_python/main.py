@@ -1,4 +1,4 @@
-"""Application controller and Week 1 placeholder lobby for Connect Four Online."""
+"""Application controller and Week 2 lobby integration for Connect Four Online."""
 
 from __future__ import annotations
 
@@ -16,125 +16,17 @@ if str(_CLIENT_DIR) not in sys.path:
 import customtkinter as ctk
 
 from gui_auth import AuthFrame
+from gui_lobby import LobbyFrame
 from network_client import NetworkClient
 from protocol_const import (
     CMD_LOGOUT,
-    CMD_PROFILE,
+    COLOR_RED,
     DEFAULT_ELO,
     DEFAULT_HOST,
     DEFAULT_PORT,
+    DEFAULT_TURN_TIME_SEC,
     format_error_message,
 )
-
-
-class PlaceholderLobbyFrame(ctk.CTkFrame):
-    """Temporary authenticated screen for Week 1 verification before gui_lobby.py."""
-
-    def __init__(self, master: ctk.CTkBaseClass, app: ConnectFourApp) -> None:
-        super().__init__(master, fg_color="transparent")
-        self.app = app
-
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(0, weight=1)
-
-        card = ctk.CTkFrame(self, width=520, corner_radius=14)
-        card.grid(row=0, column=0, padx=24, pady=24)
-        card.grid_columnconfigure(0, weight=1)
-
-        ctk.CTkLabel(
-            card,
-            text="Sảnh chờ (Bản tạm Mốc M1)",
-            font=ctk.CTkFont(size=22, weight="bold"),
-        ).grid(row=0, column=0, padx=28, pady=(24, 6))
-
-        self.info_label = ctk.CTkLabel(
-            card,
-            text="",
-            font=ctk.CTkFont(size=14),
-            justify="center",
-        )
-        self.info_label.grid(row=1, column=0, padx=28, pady=(0, 12))
-
-        ctk.CTkLabel(
-            card,
-            text=(
-                "Kết nối TCP/NDJSON đang hoạt động và tự động gửi PING mỗi 15 giây.\n"
-                "Giao diện Sảnh chờ đầy đủ (gui_lobby.py) sẽ được ghép ở Tuần 2."
-            ),
-            font=ctk.CTkFont(size=12),
-            text_color=("gray45", "gray65"),
-            justify="center",
-        ).grid(row=2, column=0, padx=28, pady=(0, 16))
-
-        self.profile_box = ctk.CTkLabel(
-            card,
-            text="",
-            font=ctk.CTkFont(size=13),
-            justify="left",
-            text_color="#93C5FD",
-        )
-        self.profile_box.grid(row=3, column=0, padx=28, pady=(0, 16))
-
-        btn_row = ctk.CTkFrame(card, fg_color="transparent")
-        btn_row.grid(row=4, column=0, padx=28, pady=(0, 24), sticky="ew")
-        btn_row.grid_columnconfigure((0, 1), weight=1)
-
-        self.profile_btn = ctk.CTkButton(
-            btn_row,
-            text="Xem hồ sơ (PROFILE)",
-            height=38,
-            command=self._fetch_profile,
-        )
-        self.profile_btn.grid(row=0, column=0, padx=(0, 8), sticky="ew")
-
-        self.logout_btn = ctk.CTkButton(
-            btn_row,
-            text="Đăng xuất (LOGOUT)",
-            height=38,
-            fg_color="#DC2626",
-            hover_color="#B91C1C",
-            command=self.app.logout,
-        )
-        self.logout_btn.grid(row=0, column=1, padx=(8, 0), sticky="ew")
-
-    def set_session(self, username: str, elo: int, host: str, port: int) -> None:
-        self.info_label.configure(
-            text=f"Người chơi: {username}   |   ELO: {elo}\nMáy chủ: {host}:{port}"
-        )
-        self.profile_box.configure(text="")
-
-    def _fetch_profile(self) -> None:
-        if not self.app.client.connected:
-            return
-        self.profile_btn.configure(state="disabled")
-        try:
-            self.app.client.send_command(
-                CMD_PROFILE,
-                on_ok=self._on_profile_ok,
-                on_err=self._on_profile_err,
-            )
-        except ConnectionError as exc:
-            self.profile_btn.configure(state="normal")
-            self.profile_box.configure(text=f"Lỗi kết nối: {exc}", text_color="#F87171")
-
-    def _on_profile_ok(self, msg: dict[str, Any]) -> None:
-        self.profile_btn.configure(state="normal")
-        text = (
-            f"Hồ sơ: {msg.get('user')} — ELO {msg.get('elo')}\n"
-            f"PvP: {msg.get('wins', 0)}T / {msg.get('losses', 0)}B / {msg.get('draws', 0)}H   |   "
-            f"vs Bot: {msg.get('bot_wins', 0)}T / {msg.get('bot_losses', 0)}B / {msg.get('bot_draws', 0)}H"
-        )
-        self.profile_box.configure(text=text, text_color="#34D399")
-
-    def _on_profile_err(self, msg: dict[str, Any]) -> None:
-        self.profile_btn.configure(state="normal")
-        self.profile_box.configure(
-            text=format_error_message(msg.get("code"), msg.get("reason")),
-            text_color="#F87171",
-        )
-
-    def on_server_event(self, _msg: dict[str, Any]) -> None:
-        """Hook for future server push events."""
 
 
 class ConnectFourApp(ctk.CTk):
@@ -148,14 +40,15 @@ class ConnectFourApp(ctk.CTk):
         ctk.set_default_color_theme("blue")
 
         self.title("Connect Four Online — Nhóm 11")
-        self.geometry("920x640")
-        self.minsize(760, 540)
+        self.geometry("1040x680")
+        self.minsize(880, 580)
 
         self.client = NetworkClient()
         self.current_user: str | None = None
         self.current_elo: int = DEFAULT_ELO
         self.connected_host: str = DEFAULT_HOST
         self.connected_port: int = DEFAULT_PORT
+        self.last_game_start: dict[str, Any] | None = None
 
         self._voluntary_logout = False
         self._poll_after_id: str | None = None
@@ -165,7 +58,7 @@ class ConnectFourApp(ctk.CTk):
 
         self.frames: dict[str, ctk.CTkFrame] = {
             "auth": AuthFrame(self, app=self, on_login_success=self.on_login_success),
-            "lobby": PlaceholderLobbyFrame(self, app=self),
+            "lobby": LobbyFrame(self, app=self),
         }
         self._active_frame_name = ""
         self.show_frame("auth")
@@ -215,13 +108,39 @@ class ConnectFourApp(ctk.CTk):
         self.current_elo = elo
         self.connected_host = host
         self.connected_port = port
+        self.last_game_start = None
         self._voluntary_logout = False
         self.client.set_logged_in(True)
 
         lobby_frame = self.frames["lobby"]
-        assert isinstance(lobby_frame, PlaceholderLobbyFrame)
+        assert isinstance(lobby_frame, LobbyFrame)
         lobby_frame.set_session(username, elo, host, port)
         self.show_frame("lobby")
+
+    def on_game_start(self, msg: dict[str, Any]) -> None:
+        """Week 2 M2 hook for GAME_START (replaced by gui_board.py in Week 3)."""
+        self.last_game_start = dict(msg)
+        game_id = msg.get("game_id", "?")
+        opponent = msg.get("opponent", "?")
+        color = msg.get("color", COLOR_RED)
+        first = bool(msg.get("first", False))
+        turn_time = int(msg.get("turn_time", DEFAULT_TURN_TIME_SEC))
+
+        color_vi = "Đỏ (RED)" if color == COLOR_RED else "Vàng (YELLOW)"
+        turn_vi = "Đi trước" if first else "Đi sau"
+        timer_vi = "Không giới hạn" if turn_time == 0 else f"{turn_time} giây / lượt"
+
+        messagebox.showinfo(
+            "Trận đấu bắt đầu (Mốc M2)",
+            (
+                f"Đã ghép trận thành công!\n\n"
+                f"• Mã ván (game_id): #{game_id}\n"
+                f"• Đối thủ: {opponent}\n"
+                f"• Màu quân: {color_vi} ({turn_vi})\n"
+                f"• Thời gian mỗi lượt: {timer_vi}\n\n"
+                f"Giao diện Bàn cờ 6×7 (gui_board.py) sẽ được tích hợp ở Tuần 3."
+            ),
+        )
 
     def logout(self) -> None:
         """Send LOGOUT to server and return cleanly to AuthFrame."""
@@ -241,9 +160,14 @@ class ConnectFourApp(ctk.CTk):
             self._finish_logout()
 
     def _finish_logout(self) -> None:
+        lobby_frame = self.frames.get("lobby")
+        if isinstance(lobby_frame, LobbyFrame):
+            lobby_frame.cleanup()
+
         self.client.close(expected=True)
         self.current_user = None
         self.current_elo = DEFAULT_ELO
+        self.last_game_start = None
         self._voluntary_logout = False
         auth_frame = self.frames["auth"]
         assert isinstance(auth_frame, AuthFrame)
@@ -273,6 +197,7 @@ class ConnectFourApp(ctk.CTk):
         was_logged_in = self.current_user is not None
         self.current_user = None
         self.current_elo = DEFAULT_ELO
+        self.last_game_start = None
         self.client.set_logged_in(False)
 
         if self._voluntary_logout:
@@ -281,6 +206,10 @@ class ConnectFourApp(ctk.CTk):
 
         if expected:
             return
+
+        lobby_frame = self.frames.get("lobby")
+        if isinstance(lobby_frame, LobbyFrame):
+            lobby_frame.cleanup()
 
         reason = msg.get("reason") or "Mất kết nối tới máy chủ."
         auth_frame = self.frames["auth"]
@@ -301,6 +230,11 @@ class ConnectFourApp(ctk.CTk):
             except Exception:
                 pass
             self._poll_after_id = None
+
+        lobby_frame = self.frames.get("lobby")
+        if isinstance(lobby_frame, LobbyFrame):
+            lobby_frame.cleanup()
+
         self.client.close(expected=True)
         self.destroy()
 
