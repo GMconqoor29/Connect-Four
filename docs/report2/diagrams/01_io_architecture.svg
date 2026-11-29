@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="920" viewBox="0 0 1600 920">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/></marker><marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/></marker><marker id="arrRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#C8102E"/></marker><marker id="arrGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/></marker></defs>
+<rect x="0" y="0" width="1600" height="920" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1600" height="72" rx="0" fill="#C8102E" stroke="none" stroke-width="0"/>
+<rect x="0" y="72" width="1600" height="6" rx="0" fill="#D4AF37" stroke="none" stroke-width="0"/>
+<text x="32" y="36" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="24" font-weight="bold" fill="#FFFFFF" text-anchor="start">1. System &amp; Concurrency I/O Architecture (Protocol v2.1)</text>
+<text x="32" y="60" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="normal" fill="#FDE68A" text-anchor="start">Python 2-Thread Client  &lt;==&gt;  TCP Port 5000 (NDJSON)  &lt;==&gt;  Single-Threaded C11 poll() Server  &lt;==&gt;  PostgreSQL</text>
+<rect x="35" y="110" width="445" height="760" rx="14" fill="#F8FAFC" stroke="#2563EB" stroke-width="2.5" stroke-dasharray="8 4"/>
+<text x="55" y="142" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="bold" fill="#2563EB" text-anchor="start">Python Client Process (Member C)</text>
+<rect x="60" y="165" width="395" height="155" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="2"/>
+<path d="M 60 175 Q 60 165 70 165 L 445 165 Q 455 165 455 175 L 455 201 L 60 201 Z" fill="#2563EB"/>
+<text x="74" y="189" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="start">Main Tkinter Thread (CustomTkinter)</text>
+<text x="74" y="223" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Screens: Auth, Lobby, Board 6x7, Replay</text>
+<text x="74" y="244" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Polls recv_queue via root.after(50ms)</text>
+<text x="74" y="265" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Matches OK/ERR by command id (pending[id])</text>
+<text x="74" y="286" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Dispatches push events to active screen</text>
+<rect x="60" y="355" width="185" height="115" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="2"/>
+<text x="74" y="381" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#2563EB" text-anchor="start">send_lock</text>
+<text x="74" y="405" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">threading.Lock()</text>
+<text x="74" y="426" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">auto-inc id &gt;= 1</text>
+<text x="74" y="447" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">&lt;= 4096B + &#x27;\n&#x27;</text>
+<rect x="270" y="355" width="185" height="115" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
+<text x="284" y="381" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#D97706" text-anchor="start">PING Timer</text>
+<text x="284" y="405" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">Every 15s from</text>
+<text x="284" y="426" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">TCP connect()</text>
+<text x="284" y="447" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">(all states)</text>
+<rect x="60" y="505" width="395" height="130" rx="10" fill="#FFFFFF" stroke="#334155" stroke-width="2"/>
+<text x="74" y="531" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#1E293B" text-anchor="start">recv_queue (queue.Queue)</text>
+<text x="74" y="555" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">Thread-safe bridge from Socket -&gt; GUI</text>
+<text x="74" y="576" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">Passes parsed JSON dicts + _internal DISCONNECTED</text>
+<rect x="60" y="670" width="395" height="165" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="2"/>
+<path d="M 60 680 Q 60 670 70 670 L 445 670 Q 455 670 455 680 L 455 706 L 60 706 Z" fill="#334155"/>
+<text x="74" y="694" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="start">Daemon Reader Thread</text>
+<text x="74" y="728" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Blocking recv(4096) into byte buffer</text>
+<text x="74" y="749" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Splits strictly on &#x27;\n&#x27; (strips &#x27;\r&#x27;)</text>
+<text x="74" y="770" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Decodes UTF-8 + json.loads() -&gt; queue.put()</text>
+<text x="74" y="791" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• EOF / OSError -&gt; emits DISCONNECTED</text>
+<line x1="150" y1="320" x2="150" y2="353" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+<line x1="270" y1="412" x2="247" y2="412" stroke="#D97706" stroke-width="2.2" marker-end="url(#arr)"/>
+<line x1="255" y1="670" x2="255" y2="637" stroke="#334155" stroke-width="2.4" marker-end="url(#arr)"/>
+<path d="M 455 570 L 468 570 L 468 245 L 457 245" fill="none" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+<rect x="555" y="110" width="690" height="760" rx="14" fill="#F8FAFC" stroke="#C8102E" stroke-width="2.5"/>
+<text x="580" y="142" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="bold" fill="#C8102E" text-anchor="start">C11 Server Process — Single-Threaded Event Loop</text>
+<rect x="585" y="165" width="630" height="105" rx="10" fill="#FFFFFF" stroke="#C8102E" stroke-width="2"/>
+<path d="M 585 175 Q 585 165 595 165 L 1205 165 Q 1215 165 1215 175 L 1215 201 L 585 201 Z" fill="#C8102E"/>
+<text x="599" y="189" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="start">main.c — Event Loop &amp; CLOCK_MONOTONIC</text>
+<text x="599" y="223" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">poll(fds, nfds, 250ms) -&gt; lobby_tick(now) -&gt; match_tick_timers(now) -&gt; network_reap_closing()</text>
+<text x="599" y="244" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">Ignores SIGPIPE; handles SIGINT/SIGTERM for leak-free shutdown</text>
+<rect x="585" y="295" width="300" height="195" rx="10" fill="#FEF2F2" stroke="#C8102E" stroke-width="2"/>
+<text x="599" y="321" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#8E0B20" text-anchor="start">network.c — Socket &amp; Framing</text>
+<text x="599" y="345" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• listen_fd (O_NONBLOCK) accept()</text>
+<text x="599" y="366" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• recv_buf[8192]: split &#x27;\n&#x27;</text>
+<text x="599" y="387" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Line &gt; 4096B -&gt; ERR 108 + discard</text>
+<text x="599" y="408" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• send_buf (16KB..128KB)</text>
+<text x="599" y="429" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Dynamic POLLOUT toggle</text>
+<text x="599" y="450" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• network_send_ok takes ownership</text>
+<rect x="915" y="295" width="300" height="195" rx="10" fill="#FFFFFF" stroke="#1E293B" stroke-width="2"/>
+<text x="929" y="321" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#1E293B" text-anchor="start">lobby.c — Guard &amp; Routing</text>
+<text x="929" y="345" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• cJSON_Parse -&gt; id -&gt; type check</text>
+<text x="929" y="366" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• ERR 107 / 101 / 100 / 400 guard</text>
+<text x="929" y="387" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Auth (ERR 102 before ERR 104)</text>
+<text x="929" y="408" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Presence, Rooms, Challenges</text>
+<text x="929" y="429" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• ELO Matchmaking (30s / 25s scan)</text>
+<text x="929" y="450" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• 45s keep-alive idle check</text>
+<rect x="585" y="520" width="300" height="185" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+<text x="599" y="546" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#059669" text-anchor="start">match.c &amp; game_engine.c</text>
+<text x="599" y="570" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• DB-first match_create (game_id)</text>
+<text x="599" y="591" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• 6x7 grid, 4-dir win, BOARD_FULL</text>
+<text x="599" y="612" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• MOVE check: paused-&gt;turn-&gt;col</text>
+<text x="599" y="633" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Pause 60s freeze &amp; resume offset</text>
+<text x="599" y="654" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Resign, Draw, Rematch color swap</text>
+<rect x="915" y="520" width="300" height="185" rx="10" fill="#F5F3FF" stroke="#7C3AED" stroke-width="2"/>
+<text x="929" y="546" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#7C3AED" text-anchor="start">elo.c &amp; ai_bot.c</text>
+<text x="929" y="570" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• PvP ELO K=32 (start 1200)</text>
+<text x="929" y="591" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Bot Option A: max(0, round(K*(S-E)))</text>
+<text x="929" y="612" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• EASY / MEDIUM / HARD Bot</text>
+<text x="929" y="633" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Iterative Deepening Alpha-Beta</text>
+<text x="929" y="654" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• Monotonic time cap &lt;= 150ms</text>
+<rect x="585" y="730" width="630" height="115" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
+<text x="599" y="756" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#D97706" text-anchor="start">database.c &amp; Deferred Socket Reaper</text>
+<text x="599" y="780" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• libpq PQexecParams (100% parameterized SQL) + PQreset auto-reconnect + crypt_r SHA-512</text>
+<text x="599" y="801" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="normal" fill="#334155" text-anchor="start">• conn-&gt;closing deferred close: safe cleanup in network_reap_closing() prevents Use-After-Free</text>
+<line x1="885" y1="390" x2="913" y2="390" stroke="#1E293B" stroke-width="2.2" marker-end="url(#arr)" marker-start="url(#arr)"/>
+<line x1="1065" y1="490" x2="1065" y2="518" stroke="#1E293B" stroke-width="2.0" marker-end="url(#arr)"/>
+<line x1="915" y1="610" x2="887" y2="610" stroke="#7C3AED" stroke-width="2.0" marker-end="url(#arr)"/>
+<line x1="965" y1="490" x2="845" y2="518" stroke="#059669" stroke-width="2.2" marker-end="url(#arrGreen)"/>
+<line x1="735" y1="705" x2="735" y2="728" stroke="#D97706" stroke-width="2.0" marker-end="url(#arr)"/>
+<path d="M 915 470 L 900 470 L 900 728" fill="none" stroke="#D97706" stroke-width="2.0" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<rect x="1310" y="340" width="255" height="290" rx="18" fill="#EFF6FF" stroke="#2563EB" stroke-width="2.5"/>
+<text x="1437" y="385" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="21" font-weight="bold" fill="#2563EB" text-anchor="middle">PostgreSQL</text>
+<text x="1437" y="412" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="normal" fill="#334155" text-anchor="middle">Persistent Storage</text>
+<line x1="1335" y1="430" x2="1540" y2="430" stroke="#2563EB" stroke-width="1.5"/>
+<text x="1330" y="462" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13.5" font-weight="normal" fill="#1E293B" text-anchor="start">• users (SHA-512, ELO,</text>
+<text x="1330" y="485" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13.5" font-weight="normal" fill="#1E293B" text-anchor="start">  PvP &amp; Bot stats)</text>
+<text x="1330" y="508" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13.5" font-weight="normal" fill="#1E293B" text-anchor="start">• matches (game_id,</text>
+<text x="1330" y="531" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13.5" font-weight="normal" fill="#1E293B" text-anchor="start">  turn_time, winner)</text>
+<text x="1330" y="554" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13.5" font-weight="normal" fill="#1E293B" text-anchor="start">• match_moves (1..42)</text>
+<text x="1330" y="577" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13.5" font-weight="normal" fill="#1E293B" text-anchor="start">• Single ACID Tx on</text>
+<text x="1330" y="600" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13.5" font-weight="normal" fill="#1E293B" text-anchor="start">  GAME_OVER</text>
+<line x1="455" y1="412" x2="583" y2="355" stroke="#C8102E" stroke-width="3" marker-end="url(#arrRed)"/>
+<rect x="459.0" y="331.0" width="118" height="28" rx="14.0" fill="#FFFFFF" stroke="#C8102E" stroke-width="1.5"/>
+<text x="518" y="349.2" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#C8102E" text-anchor="middle">NDJSON Cmds</text>
+<line x1="583" y1="445" x2="455" y2="750" stroke="#2563EB" stroke-width="3" marker-end="url(#arrBlue)"/>
+<rect x="459.0" y="581.0" width="118" height="28" rx="14.0" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+<text x="518" y="599.2" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#2563EB" text-anchor="middle">OK/ERR/Events</text>
+<line x1="1215" y1="785" x2="1310" y2="520" stroke="#2563EB" stroke-width="3" marker-end="url(#arrBlue)" marker-start="url(#arrBlue)"/>
+<rect x="1218.0" y="636.0" width="100" height="28" rx="14.0" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+<text x="1268" y="654.2" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#2563EB" text-anchor="middle">libpq TCP</text>
+</svg>

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1415" viewBox="0 0 1600 1415">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/></marker><marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/></marker><marker id="arrRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#C8102E"/></marker><marker id="arrGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/></marker></defs>
+<rect x="0" y="0" width="1600" height="1415" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1600" height="72" rx="0" fill="#C8102E" stroke="none" stroke-width="0"/>
+<rect x="0" y="72" width="1600" height="6" rx="0" fill="#D4AF37" stroke="none" stroke-width="0"/>
+<text x="32" y="36" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="24" font-weight="bold" fill="#FFFFFF" text-anchor="start">4. Sequence Diagram 5 — TCP Framing, Error Recovery &amp; Deferred Close</text>
+<text x="32" y="60" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="normal" fill="#FDE68A" text-anchor="start">Stream reassembly (#01-#02), &gt;4096B ERR 108 (#03), JSON ERR 107 (#04), DB-First ERR 500 (#31), and safe disconnect</text>
+<rect x="35" y="115" width="250" height="56" rx="10" fill="#2563EB" stroke="none" stroke-width="0"/>
+<text x="160" y="140" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Client 1</text>
+<text x="160" y="159" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="normal" fill="#F8FAFC" text-anchor="middle">TCP Stream</text>
+<line x1="160" y1="171" x2="160" y2="1360" stroke="#94A3B8" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="461" y="115" width="250" height="56" rx="10" fill="#C8102E" stroke="none" stroke-width="0"/>
+<text x="586" y="140" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">network.c (A)</text>
+<text x="586" y="159" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="normal" fill="#F8FAFC" text-anchor="middle">poll + recv/send buf</text>
+<line x1="586" y1="171" x2="586" y2="1360" stroke="#94A3B8" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="888" y="115" width="250" height="56" rx="10" fill="#1E293B" stroke="none" stroke-width="0"/>
+<text x="1013" y="140" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">lobby.c (A)</text>
+<text x="1013" y="159" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="normal" fill="#F8FAFC" text-anchor="middle">Guard &amp; Session</text>
+<line x1="1013" y1="171" x2="1013" y2="1360" stroke="#94A3B8" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="1315" y="115" width="250" height="56" rx="10" fill="#059669" stroke="none" stroke-width="0"/>
+<text x="1440" y="140" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">match.c / DB (B)</text>
+<text x="1440" y="159" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="normal" fill="#F8FAFC" text-anchor="middle">State &amp; Persistence</text>
+<line x1="1440" y1="171" x2="1440" y2="1360" stroke="#94A3B8" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="50" y="191" width="1073" height="32" rx="6" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<text x="586.5" y="212" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1E293B" text-anchor="middle">1) Partial &amp; Coalesced TCP Chunks (#01, #02)</text>
+<line x1="160" y1="275" x2="586" y2="275" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+<rect x="152.0" y="247" width="442.0" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="373.0" y="263" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#2563EB" text-anchor="middle">Chunk 1: &quot;{\&quot;type\&quot;:\&quot;PI&quot;  (no \n -&gt; stays in recv_buf)</text>
+<line x1="160" y1="331" x2="586" y2="331" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+<rect x="136.8" y="303" width="472.4" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="373.0" y="319" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#2563EB" text-anchor="middle">Chunk 2: &quot;NG\&quot;,\&quot;id\&quot;:1}\r\n{\&quot;type\&quot;:\&quot;PING\&quot;,\&quot;id\&quot;:2}\n&quot;</text>
+<line x1="586" y1="387" x2="1013" y2="387" stroke="#1E293B" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="578.5" y="359" width="442.0" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="799.5" y="375" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#1E293B" text-anchor="middle">Strip \r -&gt; dispatch line 1 then line 2 in strict order</text>
+<line x1="586" y1="443" x2="160" y2="443" stroke="#059669" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrGreen)"/>
+<rect x="98.80000000000001" y="415" width="548.4" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="373.0" y="431" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#059669" text-anchor="middle">{&quot;type&quot;:&quot;OK&quot;,&quot;id&quot;:1,&quot;cmd&quot;:&quot;PING&quot;} + {&quot;type&quot;:&quot;OK&quot;,&quot;id&quot;:2,&quot;cmd&quot;:&quot;PING&quot;}</text>
+<rect x="50" y="471" width="1073" height="32" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+<text x="586.5" y="492" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1E293B" text-anchor="middle">2) Oversized Line Guard &gt; 4096B (#03) &amp; Broken JSON (#04)</text>
+<line x1="160" y1="555" x2="586" y2="555" stroke="#C8102E" stroke-width="2.4" marker-end="url(#arrRed)"/>
+<rect x="254.60000000000002" y="527" width="236.79999999999998" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="373.0" y="543" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">[4097+ bytes without \n ...]</text>
+<line x1="586" y1="611" x2="160" y2="611" stroke="#C8102E" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrRed)"/>
+<rect x="133.0" y="583" width="480.0" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="373.0" y="599" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">{&quot;type&quot;:&quot;ERR&quot;,&quot;id&quot;:null,&quot;code&quot;:108,&quot;reason&quot;:&quot;line_too_long&quot;}</text>
+<path d="M 586 647 L 681 647 L 681 673 L 590 673" fill="none" stroke="#D97706" stroke-width="2.2" marker-end="url(#arr)"/>
+<rect x="691" y="643" width="487.59999999999997" height="26" rx="6" fill="#FFFFFF" stroke="#D97706" stroke-width="1.2"/>
+<text x="701" y="660" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#D97706" text-anchor="start">discarding_oversized = true until next \n (socket kept open!)</text>
+<line x1="160" y1="723" x2="586" y2="723" stroke="#C8102E" stroke-width="2.4" marker-end="url(#arrRed)"/>
+<rect x="273.0" y="695" width="200" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="373.0" y="711" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">&quot;{broken_json\n&quot;</text>
+<line x1="586" y1="779" x2="1013" y2="779" stroke="#C8102E" stroke-width="2.4" marker-end="url(#arrRed)"/>
+<rect x="624.1" y="751" width="350.8" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="799.5" y="767" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">cJSON_Parse() == NULL -&gt; ERR 107 (id: null)</text>
+<line x1="586" y1="835" x2="160" y2="835" stroke="#C8102E" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrRed)"/>
+<rect x="129.20000000000002" y="807" width="487.59999999999997" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="373.0" y="823" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">{&quot;type&quot;:&quot;ERR&quot;,&quot;id&quot;:null,&quot;code&quot;:107,&quot;reason&quot;:&quot;malformed_json&quot;}</text>
+<rect x="50" y="863" width="1500" height="32" rx="6" fill="#FEF2F2" stroke="#C8102E" stroke-width="1.5"/>
+<text x="800.0" y="884" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1E293B" text-anchor="middle">3) DB-First Protection (#31) &amp; Deferred Socket Close on 45s / EOF (#23)</text>
+<line x1="160" y1="947" x2="1013" y2="947" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+<rect x="433.9" y="919" width="305.2" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="586.5" y="935" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#2563EB" text-anchor="middle">{&quot;type&quot;:&quot;ACCEPT&quot;,&quot;id&quot;:5,&quot;user&quot;:&quot;hao&quot;}</text>
+<line x1="1013" y1="1003" x2="1440" y2="1003" stroke="#1E293B" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="1039.7" y="975" width="373.59999999999997" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="1226.5" y="991" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#1E293B" text-anchor="middle">match_create_pvp(..., responder=Client1, id=5)</text>
+<line x1="1440" y1="1059" x2="1013" y2="1059" stroke="#C8102E" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrRed)"/>
+<rect x="1016.9" y="1031" width="419.2" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="1226.5" y="1047" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">DB INSERT failed -&gt; return false (lobby stays IDLE!)</text>
+<line x1="586" y1="1115" x2="160" y2="1115" stroke="#C8102E" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrRed)"/>
+<rect x="148.20000000000002" y="1087" width="449.59999999999997" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="373.0" y="1103" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">{&quot;type&quot;:&quot;ERR&quot;,&quot;id&quot;:5,&quot;code&quot;:500,&quot;reason&quot;:&quot;server_error&quot;}</text>
+<line x1="160" y1="1171" x2="586" y2="1171" stroke="#C8102E" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrRed)"/>
+<rect x="114.0" y="1143" width="518.0" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="373.0" y="1159" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">Socket EOF or 45s silence in lobby_tick() -&gt; conn-&gt;closing = true</text>
+<line x1="586" y1="1227" x2="1013" y2="1227" stroke="#1E293B" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="608.9" y="1199" width="381.2" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="799.5" y="1215" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#1E293B" text-anchor="middle">network_reap_closing() -&gt; lobby_on_disconnect()</text>
+<line x1="1013" y1="1283" x2="1440" y2="1283" stroke="#059669" stroke-width="2.4" marker-end="url(#arrGreen)"/>
+<rect x="994.1" y="1255" width="464.79999999999995" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="1226.5" y="1271" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#059669" text-anchor="middle">If IN_GAME -&gt; match_on_disconnect() forfeits as DISCONNECT</text>
+<text x="50" y="1393" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#334155" text-anchor="start">Owner: Member A (network.c + lobby.c + main.c) — Deferred close guarantees zero Use-After-Free during disconnects.</text>
+</svg>

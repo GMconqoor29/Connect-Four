@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1471" viewBox="0 0 1600 1471">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/></marker><marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/></marker><marker id="arrRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#C8102E"/></marker><marker id="arrGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/></marker></defs>
+<rect x="0" y="0" width="1600" height="1471" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1600" height="72" rx="0" fill="#C8102E" stroke="none" stroke-width="0"/>
+<rect x="0" y="72" width="1600" height="6" rx="0" fill="#D4AF37" stroke="none" stroke-width="0"/>
+<text x="32" y="36" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="24" font-weight="bold" fill="#FFFFFF" text-anchor="start">3. Sequence Diagram 1 — Auth, Keep-Alive &amp; Login Security</text>
+<text x="32" y="60" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="normal" fill="#FDE68A" text-anchor="start">Pre-login 15s PING, SHA-512 registration, ERR 102 before ERR 104, and clean LOGOUT flush</text>
+<rect x="35" y="115" width="250" height="56" rx="10" fill="#2563EB" stroke="none" stroke-width="0"/>
+<text x="160" y="140" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Client 1</text>
+<text x="160" y="159" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="normal" fill="#F8FAFC" text-anchor="middle">Socket fd=5</text>
+<line x1="160" y1="171" x2="160" y2="1416" stroke="#94A3B8" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="461" y="115" width="250" height="56" rx="10" fill="#334155" stroke="none" stroke-width="0"/>
+<text x="586" y="140" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Client 2</text>
+<text x="586" y="159" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="normal" fill="#F8FAFC" text-anchor="middle">Socket fd=6</text>
+<line x1="586" y1="171" x2="586" y2="1416" stroke="#94A3B8" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="888" y="115" width="250" height="56" rx="10" fill="#C8102E" stroke="none" stroke-width="0"/>
+<text x="1013" y="140" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">C Server (A)</text>
+<text x="1013" y="159" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="normal" fill="#F8FAFC" text-anchor="middle">network.c + lobby.c</text>
+<line x1="1013" y1="171" x2="1013" y2="1416" stroke="#94A3B8" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="1315" y="115" width="250" height="56" rx="10" fill="#059669" stroke="none" stroke-width="0"/>
+<text x="1440" y="140" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">PostgreSQL (B)</text>
+<text x="1440" y="159" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="12" font-weight="normal" fill="#F8FAFC" text-anchor="middle">users table</text>
+<line x1="1440" y1="171" x2="1440" y2="1416" stroke="#94A3B8" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="50" y="191" width="1073" height="32" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+<text x="586.5" y="212" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1E293B" text-anchor="middle">Pre-login Keep-Alive: PING every 15s from TCP connect (avoids 45s timeout)</text>
+<line x1="160" y1="275" x2="1013" y2="275" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+<rect x="486.5" y="247" width="200" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="586.5" y="263" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#2563EB" text-anchor="middle">{&quot;type&quot;:&quot;PING&quot;,&quot;id&quot;:1}</text>
+<line x1="1013" y1="331" x2="160" y2="331" stroke="#334155" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+<rect x="449.1" y="303" width="274.79999999999995" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="586.5" y="319" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#334155" text-anchor="middle">{&quot;type&quot;:&quot;OK&quot;,&quot;id&quot;:1,&quot;cmd&quot;:&quot;PING&quot;}</text>
+<line x1="160" y1="387" x2="1013" y2="387" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+<rect x="361.70000000000005" y="359" width="449.59999999999997" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="586.5" y="375" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#2563EB" text-anchor="middle">{&quot;type&quot;:&quot;REGISTER&quot;,&quot;id&quot;:2,&quot;user&quot;:&quot;hieu&quot;,&quot;pass&quot;:&quot;123456&quot;}</text>
+<line x1="1013" y1="443" x2="1440" y2="443" stroke="#059669" stroke-width="2.4" marker-end="url(#arrGreen)"/>
+<rect x="1024.5" y="415" width="404.0" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="1226.5" y="431" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#059669" text-anchor="middle">INSERT INTO users (username, password_hash=$6$...)</text>
+<line x1="1440" y1="499" x2="1013" y2="499" stroke="#059669" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrGreen)"/>
+<rect x="1058.7" y="471" width="335.59999999999997" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="1226.5" y="487" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#059669" text-anchor="middle">INSERT OK (23505 -&gt; ERR 103 if duplicate)</text>
+<line x1="1013" y1="555" x2="160" y2="555" stroke="#059669" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrGreen)"/>
+<rect x="433.9" y="527" width="305.2" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="586.5" y="543" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#059669" text-anchor="middle">{&quot;type&quot;:&quot;OK&quot;,&quot;id&quot;:2,&quot;cmd&quot;:&quot;REGISTER&quot;}</text>
+<line x1="160" y1="611" x2="1013" y2="611" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+<rect x="373.1" y="583" width="426.79999999999995" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="586.5" y="599" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#2563EB" text-anchor="middle">{&quot;type&quot;:&quot;LOGIN&quot;,&quot;id&quot;:3,&quot;user&quot;:&quot;hieu&quot;,&quot;pass&quot;:&quot;123456&quot;}</text>
+<line x1="1013" y1="667" x2="1440" y2="667" stroke="#059669" stroke-width="2.4" marker-end="url(#arrGreen)"/>
+<rect x="1005.5" y="639" width="442.0" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="1226.5" y="655" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#059669" text-anchor="middle">SELECT id, password_hash, elo, is_bot WHERE username=$1</text>
+<line x1="1440" y1="723" x2="1013" y2="723" stroke="#059669" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrGreen)"/>
+<rect x="1020.7" y="695" width="411.59999999999997" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="1226.5" y="711" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#059669" text-anchor="middle">crypt_r() SHA-512 match -&gt; state = IDLE, elo = 1200</text>
+<line x1="1013" y1="779" x2="160" y2="779" stroke="#059669" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrGreen)"/>
+<rect x="403.5" y="751" width="366.0" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="586.5" y="767" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#059669" text-anchor="middle">{&quot;type&quot;:&quot;OK&quot;,&quot;id&quot;:3,&quot;cmd&quot;:&quot;LOGIN&quot;,&quot;elo&quot;:1200}</text>
+<rect x="476" y="807" width="1074" height="32" rx="6" fill="#FEF2F2" stroke="#C8102E" stroke-width="1.5"/>
+<text x="1013.0" y="828" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1E293B" text-anchor="middle">Duplicate Login Security Order: verify password (ERR 102) BEFORE online check (ERR 104)</text>
+<line x1="586" y1="891" x2="1013" y2="891" stroke="#334155" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="589.9" y="863" width="419.2" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="799.5" y="879" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#334155" text-anchor="middle">{&quot;type&quot;:&quot;LOGIN&quot;,&quot;id&quot;:1,&quot;user&quot;:&quot;hieu&quot;,&quot;pass&quot;:&quot;wrong&quot;}</text>
+<line x1="1013" y1="947" x2="1440" y2="947" stroke="#C8102E" stroke-width="2.4" marker-end="url(#arrRed)"/>
+<rect x="1089.1" y="919" width="274.79999999999995" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="1226.5" y="935" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">Verify password hash -&gt; mismatch!</text>
+<line x1="1013" y1="1003" x2="586" y2="1003" stroke="#C8102E" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrRed)"/>
+<rect x="563.3" y="975" width="472.4" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="799.5" y="991" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">{&quot;type&quot;:&quot;ERR&quot;,&quot;id&quot;:1,&quot;code&quot;:102,&quot;reason&quot;:&quot;bad_credentials&quot;}</text>
+<line x1="586" y1="1059" x2="1013" y2="1059" stroke="#334155" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="586.1" y="1031" width="426.79999999999995" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="799.5" y="1047" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#334155" text-anchor="middle">{&quot;type&quot;:&quot;LOGIN&quot;,&quot;id&quot;:2,&quot;user&quot;:&quot;hieu&quot;,&quot;pass&quot;:&quot;123456&quot;}</text>
+<line x1="1013" y1="1115" x2="1440" y2="1115" stroke="#C8102E" stroke-width="2.4" marker-end="url(#arrRed)"/>
+<rect x="982.7" y="1087" width="487.59999999999997" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="1226.5" y="1103" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">Verify password hash -&gt; valid; active session exists on fd=5!</text>
+<line x1="1013" y1="1171" x2="586" y2="1171" stroke="#C8102E" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrRed)"/>
+<rect x="555.7" y="1143" width="487.59999999999997" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="799.5" y="1159" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#C8102E" text-anchor="middle">{&quot;type&quot;:&quot;ERR&quot;,&quot;id&quot;:2,&quot;code&quot;:104,&quot;reason&quot;:&quot;already_logged_in&quot;}</text>
+<rect x="50" y="1199" width="1073" height="32" rx="6" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<text x="586.5" y="1220" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1E293B" text-anchor="middle">Clean Session Teardown: flush OK before closing socket</text>
+<line x1="160" y1="1283" x2="1013" y2="1283" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+<rect x="483.3" y="1255" width="206.39999999999998" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="586.5" y="1271" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#2563EB" text-anchor="middle">{&quot;type&quot;:&quot;LOGOUT&quot;,&quot;id&quot;:4}</text>
+<line x1="1013" y1="1339" x2="160" y2="1339" stroke="#334155" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+<rect x="316.1" y="1311" width="540.8" height="24" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+<text x="586.5" y="1327" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="12.5" font-weight="bold" fill="#334155" text-anchor="middle">{&quot;type&quot;:&quot;OK&quot;,&quot;id&quot;:4,&quot;cmd&quot;:&quot;LOGOUT&quot;}  -&gt; POLLOUT flush -&gt; close(fd=5)</text>
+<text x="50" y="1449" font-family="Liberation Sans, Noto Sans, DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#334155" text-anchor="start">Owner: Member A (lobby.c + network.c) — BOT_* accounts have password_hash = NULL and fail LOGIN with ERR 102.</text>
+</svg>
