@@ -6,10 +6,18 @@ CC       := gcc
 CFLAGS   := -Wall -Wextra -std=c11 -D_GNU_SOURCE -O2 -g
 
 # Cross-distro include & library detection (Ubuntu/Debian & Arch/Fedora)
-PG_CFLAGS    := $(shell pkg-config --cflags libpq 2>/dev/null || echo "-I/usr/include/postgresql")
+HAVE_LIBPQ := $(shell if pkg-config --exists libpq 2>/dev/null || [ -f /usr/include/libpq-fe.h ] || [ -f /usr/include/postgresql/libpq-fe.h ]; then echo 1; else echo 0; fi)
+
 CJSON_CFLAGS := $(shell pkg-config --cflags libcjson 2>/dev/null || echo "-I/usr/include/cjson")
-PG_LIBS      := $(shell pkg-config --libs libpq 2>/dev/null || echo "-lpq")
 CJSON_LIBS   := $(shell pkg-config --libs libcjson 2>/dev/null || echo "-lcjson")
+
+ifeq ($(HAVE_LIBPQ),1)
+PG_CFLAGS := -DHAVE_LIBPQ=1 $(shell pkg-config --cflags libpq 2>/dev/null || echo "-I/usr/include/postgresql")
+PG_LIBS   := $(shell pkg-config --libs libpq 2>/dev/null || echo "-lpq")
+else
+PG_CFLAGS := -DHAVE_LIBPQ=0
+PG_LIBS   :=
+endif
 
 INCLUDES := -I. $(PG_CFLAGS) $(CJSON_CFLAGS)
 LDLIBS   := $(PG_LIBS) $(CJSON_LIBS) -lcrypt -lm
@@ -34,23 +42,25 @@ all: $(TARGET)
 $(TARGET): $(OBJS)
 	@if [ -z "$(OBJS)" ]; then \
 		echo "No .c files found yet. Checking protocol.h syntax..."; \
-		$(CC) $(CFLAGS) -fsyntax-only protocol.h && echo "protocol.h syntax OK."; \
+		$(CC) $(CFLAGS) $(INCLUDES) -fsyntax-only protocol.h && echo "protocol.h syntax OK."; \
 	else \
 		$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDLIBS); \
 	fi
 
-$(BUILD_DIR)/%.o: %.c protocol.h | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: %.c *.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
-$(BUILD_DIR)/test_%: $(TEST_DIR)/test_%.c $(LIB_OBJS) protocol.h | $(BUILD_DIR)
+$(BUILD_DIR)/test_%: $(TEST_DIR)/test_%.c $(LIB_OBJS) *.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $< $(LIB_OBJS) $(LDLIBS)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 check-protocol:
-	$(CC) $(CFLAGS) -fsyntax-only protocol.h
-	@echo "protocol.h (v2.1) syntax check passed."
+	@for h in protocol.h $(filter-out protocol.h,$(wildcard *.h)); do \
+		$(CC) $(CFLAGS) $(INCLUDES) -x c-header -fsyntax-only "$$h" || exit 1; \
+	done
+	@echo "All C header contracts (v2.1) syntax check passed (HAVE_LIBPQ=$(HAVE_LIBPQ))."
 
 test: check-protocol $(TEST_BINS)
 	@if [ -z "$(TEST_BINS)" ]; then \
