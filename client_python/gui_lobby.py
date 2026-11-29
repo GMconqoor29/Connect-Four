@@ -1735,7 +1735,8 @@ class LobbyFrame(ctk.CTkFrame):
         )
         self._incoming_dialogs[challenger] = dlg
 
-    def _handle_game_start(self, msg: dict[str, Any]) -> None:
+    def sync_state_for_game_start(self) -> None:
+        """Synchronize lobby state when entering a match from any screen."""
         self._current_room_id = None
         self._local_status = STATUS_IN_GAME
         self._set_outgoing_challenge(None)
@@ -1749,6 +1750,9 @@ class LobbyFrame(ctk.CTkFrame):
         self._update_banners()
         self._render_players()
         self._render_rooms()
+
+    def _handle_game_start(self, msg: dict[str, Any]) -> None:
+        self.sync_state_for_game_start()
 
         if hasattr(self.app, "on_game_start"):
             self.app.on_game_start(msg)
