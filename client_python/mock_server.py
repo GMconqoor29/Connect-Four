@@ -29,6 +29,11 @@ from protocol_const import (
     CMD_CHANGEPASS,
     CMD_CREATE_ROOM,
     CMD_DECLINE,
+    CMD_DRAW_ACCEPT,
+    CMD_DRAW_DECLINE,
+    CMD_DRAW_OFFER,
+    CMD_GET_GAME,
+    CMD_HISTORY,
     CMD_JOIN_ROOM,
     CMD_LEAVE_ROOM,
     CMD_LIST_PLAYERS,
@@ -39,7 +44,11 @@ from protocol_const import (
     CMD_PING,
     CMD_PROFILE,
     CMD_REGISTER,
+    CMD_REMATCH,
+    CMD_REMATCH_DECLINE,
+    CMD_RESIGN,
     CMD_SYNC,
+    COLOR_DRAW,
     COLOR_RED,
     COLOR_YELLOW,
     DEFAULT_ELO,
@@ -52,11 +61,13 @@ from protocol_const import (
     ERR_BAD_CREDENTIALS,
     ERR_CANNOT_CHALLENGE_SELF,
     ERR_COLUMN_FULL,
+    ERR_GAME_NOT_FOUND,
     ERR_INVALID_COLUMN,
     ERR_INVALID_STATE,
     ERR_INVALID_USERNAME_OR_PASSWORD_FORMAT,
     ERR_LINE_TOO_LONG,
     ERR_MALFORMED_JSON,
+    ERR_NO_PENDING_OFFER,
     ERR_NO_SUCH_CHALLENGE,
     ERR_NOT_YOUR_TURN,
     ERR_PLAYER_BUSY,
@@ -70,11 +81,19 @@ from protocol_const import (
     EVT_CHALLENGE_DECLINED,
     EVT_CHALLENGE_EXPIRED,
     EVT_CHALLENGED,
+    EVT_DRAW_DECLINED,
+    EVT_DRAW_OFFERED,
     EVT_GAME_OVER,
     EVT_GAME_START,
     EVT_OPP_MOVE,
+    EVT_REMATCH_DECLINED,
+    EVT_REMATCH_OFFERED,
     EVT_ROOM_JOINED,
     EVT_STATUS_CHANGE,
+    HISTORY_DEFAULT_LIMIT,
+    HISTORY_MAX_LIMIT,
+    HISTORY_MODE_BOT,
+    HISTORY_MODE_PVP,
     MAX_LINE_BYTES,
     MAX_LIST_PLAYERS_LIMIT,
     MAX_LIST_ROOMS_LIMIT,
@@ -83,6 +102,8 @@ from protocol_const import (
     REASON_BOARD_FULL,
     REASON_CONNECT4,
     REASON_DISCONNECT,
+    REASON_DRAW_AGREED,
+    REASON_RESIGN,
     REASON_TIMEOUT,
     RESULT_DRAW,
     RESULT_LOSS,
@@ -100,6 +121,7 @@ from protocol_const import (
     is_valid_password,
     is_valid_turn_time,
     is_valid_username,
+    opposite_color,
 )
 
 _STATUS_PRIORITY = {
@@ -165,7 +187,35 @@ class MockMatch:
     current_turn: str = COLOR_RED
     turn_start: float = 0.0
     moves: list[int] = field(default_factory=list)
+    draw_offer_by: str | None = None
     finished: bool = False
+
+
+@dataclass
+class MockFinishedGame:
+    """Persisted finished game record for HISTORY and GET_GAME."""
+
+    game_id: int
+    red: str
+    yellow: str
+    winner: str
+    reason: str
+    red_elo_delta: int
+    yellow_elo_delta: int
+    is_bot_match: bool
+    moves: list[int]
+    ended_at: int
+
+
+@dataclass
+class MockRematchState:
+    """Post-game rematch eligibility and pending offer state."""
+
+    last_opponent: str
+    last_color: str
+    last_turn_time: int
+    available: bool = True
+    offered: bool = False
 
 
 def _check_win(grid: list[list[str]], row: int, col: int, color: str) -> bool:
@@ -252,6 +302,9 @@ class MockState:
         self.outgoing_challenges: dict[str, MockChallenge] = {}
         self.matches: dict[int, MockMatch] = {}
         self.user_match: dict[str, int] = {}
+        self.finished_games: dict[int, MockFinishedGame] = {}
+        self.finished_order: list[int] = []
+        self.rematch_states: dict[str, MockRematchState] = {}
 
     def build_status_broadcasts_locked(
         self,
@@ -358,6 +411,8 @@ class MockState:
         self.matches[game_id] = match
         self.user_match[red_user] = game_id
         self.user_match[yellow_user] = game_id
+        self.rematch_states.pop(red_user, None)
+        self.rematch_states.pop(yellow_user, None)
         self.active_sessions[red_user] = STATUS_IN_GAME
         self.active_sessions[yellow_user] = STATUS_IN_GAME
 
@@ -464,6 +519,39 @@ class MockState:
         else:
             yellow_new_elo = yellow_elo + yellow_delta
 
+        finished_record = MockFinishedGame(
+            game_id=match.game_id,
+            red=match.red,
+            yellow=match.yellow,
+            winner=winner_color or COLOR_DRAW,
+            reason=reason,
+            red_elo_delta=red_delta,
+            yellow_elo_delta=yellow_delta,
+            is_bot_match=False,
+            moves=list(match.moves),
+            ended_at=int(time.time()),
+        )
+        self.finished_games[match.game_id] = finished_record
+        self.finished_order.append(match.game_id)
+
+        both_online = (
+            match.red in self.active_sessions and match.yellow in self.active_sessions
+        )
+        if both_online:
+            self.rematch_states[match.red] = MockRematchState(
+                last_opponent=match.yellow,
+                last_color=COLOR_RED,
+                last_turn_time=match.turn_time,
+            )
+            self.rematch_states[match.yellow] = MockRematchState(
+                last_opponent=match.red,
+                last_color=COLOR_YELLOW,
+                last_turn_time=match.turn_time,
+            )
+        else:
+            self.rematch_states.pop(match.red, None)
+            self.rematch_states.pop(match.yellow, None)
+
         deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
         for uname, res, delta, new_elo in (
             (match.red, red_res, red_delta, red_new_elo),
@@ -487,6 +575,23 @@ class MockState:
                         )
                     )
                 deliveries.extend(self.build_status_broadcasts_locked(uname, STATUS_IDLE))
+        return deliveries
+
+    def invalidate_rematch_locked(self, username: str) -> list[tuple[MockHandler, dict[str, Any]]]:
+        """Invalidate rematch when ``username`` leaves IDLE; notify peer if offered (#29)."""
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        state = self.rematch_states.pop(username, None)
+        if state is None:
+            return deliveries
+        peer = state.last_opponent
+        peer_state = self.rematch_states.get(peer)
+        if peer_state is not None and peer_state.last_opponent == username and peer_state.offered:
+            self.rematch_states.pop(peer, None)
+            peer_handler = self.handlers.get(peer)
+            if peer_handler is not None:
+                deliveries.append(
+                    (peer_handler, {"type": EVT_REMATCH_DECLINED, "user": username})
+                )
         return deliveries
 
     def sweep_timed_out_matches_locked(
@@ -613,6 +718,7 @@ class MockHandler(socketserver.BaseRequestHandler):
             self.state.active_sessions.pop(username, None)
 
             deliveries.extend(self.state.cancel_challenges_involving_locked(username))
+            deliveries.extend(self.state.invalidate_rematch_locked(username))
 
             match_id = self.state.user_match.get(username)
             if match_id is not None:
@@ -730,6 +836,30 @@ class MockHandler(socketserver.BaseRequestHandler):
             return False
         if cmd_type == CMD_SYNC:
             self._handle_sync(cmd_id)
+            return False
+        if cmd_type == CMD_RESIGN:
+            self._handle_resign(cmd_id)
+            return False
+        if cmd_type == CMD_DRAW_OFFER:
+            self._handle_draw_offer(cmd_id)
+            return False
+        if cmd_type == CMD_DRAW_ACCEPT:
+            self._handle_draw_accept(cmd_id)
+            return False
+        if cmd_type == CMD_DRAW_DECLINE:
+            self._handle_draw_decline(cmd_id)
+            return False
+        if cmd_type == CMD_REMATCH:
+            self._handle_rematch(cmd_id)
+            return False
+        if cmd_type == CMD_REMATCH_DECLINE:
+            self._handle_rematch_decline(cmd_id)
+            return False
+        if cmd_type == CMD_HISTORY:
+            self._handle_history(cmd_id, request)
+            return False
+        if cmd_type == CMD_GET_GAME:
+            self._handle_get_game(cmd_id, request)
             return False
 
         self._send_json(_err(cmd_id, ERR_INVALID_STATE))
@@ -892,6 +1022,7 @@ class MockHandler(socketserver.BaseRequestHandler):
 
             deliveries.extend(self.state.sweep_expired_challenges_locked())
             deliveries.extend(self.state.cancel_challenges_involving_locked(self.username))
+            deliveries.extend(self.state.invalidate_rematch_locked(self.username))
 
             room_id = self.state.next_room_id
             self.state.next_room_id += 1
@@ -932,6 +1063,8 @@ class MockHandler(socketserver.BaseRequestHandler):
             deliveries.extend(self.state.sweep_expired_challenges_locked())
             deliveries.extend(self.state.cancel_challenges_involving_locked(guest))
             deliveries.extend(self.state.cancel_challenges_involving_locked(host))
+            deliveries.extend(self.state.invalidate_rematch_locked(guest))
+            deliveries.extend(self.state.invalidate_rematch_locked(host))
 
             room.guest = guest
             room.status = ROOM_STATUS_PLAYING
@@ -1054,6 +1187,8 @@ class MockHandler(socketserver.BaseRequestHandler):
                     self.state.outgoing_challenges.pop(challenger, None)
                     deliveries.extend(self.state.cancel_challenges_involving_locked(challenger))
                     deliveries.extend(self.state.cancel_challenges_involving_locked(accepter))
+                    deliveries.extend(self.state.invalidate_rematch_locked(challenger))
+                    deliveries.extend(self.state.invalidate_rematch_locked(accepter))
 
                     _match, match_deliveries = self.state.create_pvp_match_locked(
                         challenger, accepter, ch.turn_time, room_id=None
@@ -1144,6 +1279,7 @@ class MockHandler(socketserver.BaseRequestHandler):
                                 placed_row = r
                                 break
                         match.moves.append(col)
+                        match.draw_offer_by = None
                         match.turn_start = time.monotonic()
                         ok_payload = _ok(cmd_id, CMD_MOVE, col=col, row=placed_row)
 
@@ -1194,6 +1330,261 @@ class MockHandler(socketserver.BaseRequestHandler):
             turn = match.current_turn
 
         self._send_json(_ok(cmd_id, CMD_SYNC, board=board_rows, turn=turn))
+
+    def _handle_resign(self, cmd_id: int) -> None:
+        assert self.username is not None
+        sender = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        with self.state.lock:
+            match_id = self.state.user_match.get(sender)
+            match = self.state.matches.get(match_id) if match_id is not None else None
+            if (
+                self.state.active_sessions.get(sender) != STATUS_IN_GAME
+                or match is None
+                or match.finished
+            ):
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
+            winner = COLOR_YELLOW if match.red == sender else COLOR_RED
+            deliveries.extend(self.state.finish_match_locked(match, winner, REASON_RESIGN))
+
+        self._send_json(_ok(cmd_id, CMD_RESIGN))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_draw_offer(self, cmd_id: int) -> None:
+        assert self.username is not None
+        sender = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        with self.state.lock:
+            match_id = self.state.user_match.get(sender)
+            match = self.state.matches.get(match_id) if match_id is not None else None
+            if (
+                self.state.active_sessions.get(sender) != STATUS_IN_GAME
+                or match is None
+                or match.finished
+                or match.draw_offer_by is not None
+            ):
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
+            match.draw_offer_by = sender
+            opp = match.yellow if match.red == sender else match.red
+            opp_handler = self.state.handlers.get(opp)
+            if opp_handler is not None:
+                deliveries.append((opp_handler, {"type": EVT_DRAW_OFFERED}))
+
+        self._send_json(_ok(cmd_id, CMD_DRAW_OFFER))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_draw_accept(self, cmd_id: int) -> None:
+        assert self.username is not None
+        sender = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        with self.state.lock:
+            match_id = self.state.user_match.get(sender)
+            match = self.state.matches.get(match_id) if match_id is not None else None
+            if (
+                self.state.active_sessions.get(sender) != STATUS_IN_GAME
+                or match is None
+                or match.finished
+            ):
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
+            if match.draw_offer_by is None or match.draw_offer_by == sender:
+                self._send_json(_err(cmd_id, ERR_NO_PENDING_OFFER))
+                return
+            match.draw_offer_by = None
+            deliveries.extend(self.state.finish_match_locked(match, None, REASON_DRAW_AGREED))
+
+        self._send_json(_ok(cmd_id, CMD_DRAW_ACCEPT))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_draw_decline(self, cmd_id: int) -> None:
+        assert self.username is not None
+        sender = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        with self.state.lock:
+            match_id = self.state.user_match.get(sender)
+            match = self.state.matches.get(match_id) if match_id is not None else None
+            if (
+                self.state.active_sessions.get(sender) != STATUS_IN_GAME
+                or match is None
+                or match.finished
+            ):
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
+            if match.draw_offer_by is None or match.draw_offer_by == sender:
+                self._send_json(_err(cmd_id, ERR_NO_PENDING_OFFER))
+                return
+            offerer = match.draw_offer_by
+            match.draw_offer_by = None
+            offerer_handler = self.state.handlers.get(offerer)
+            if offerer_handler is not None:
+                deliveries.append((offerer_handler, {"type": EVT_DRAW_DECLINED}))
+
+        self._send_json(_ok(cmd_id, CMD_DRAW_DECLINE))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_rematch(self, cmd_id: int) -> None:
+        assert self.username is not None
+        sender = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        error_code: int | None = None
+
+        with self.state.lock:
+            my_state = self.state.rematch_states.get(sender)
+            if (
+                self.state.active_sessions.get(sender) != STATUS_IDLE
+                or my_state is None
+                or not my_state.available
+                or my_state.offered
+            ):
+                error_code = ERR_INVALID_STATE
+            else:
+                opp = my_state.last_opponent
+                if opp not in self.state.active_sessions:
+                    self.state.rematch_states.pop(sender, None)
+                    error_code = ERR_PLAYER_NOT_FOUND
+                else:
+                    opp_state = self.state.rematch_states.get(opp)
+                    if (
+                        self.state.active_sessions.get(opp) != STATUS_IDLE
+                        or opp_state is None
+                        or not opp_state.available
+                        or opp_state.last_opponent != sender
+                    ):
+                        self.state.rematch_states.pop(sender, None)
+                        error_code = ERR_INVALID_STATE
+                    elif opp_state.offered:
+                        # Both sides agreed -> swap RED <-> YELLOW keeping turn_time
+                        new_my_color = opposite_color(my_state.last_color)
+                        if new_my_color == COLOR_RED:
+                            red_user, yellow_user = sender, opp
+                        else:
+                            red_user, yellow_user = opp, sender
+                        turn_time = my_state.last_turn_time
+                        deliveries.extend(self.state.cancel_challenges_involving_locked(sender))
+                        deliveries.extend(self.state.cancel_challenges_involving_locked(opp))
+                        _match, match_deliveries = self.state.create_pvp_match_locked(
+                            red_user, yellow_user, turn_time, room_id=None
+                        )
+                        deliveries.extend(match_deliveries)
+                    else:
+                        my_state.offered = True
+                        opp_handler = self.state.handlers.get(opp)
+                        if opp_handler is not None:
+                            deliveries.append((opp_handler, {"type": EVT_REMATCH_OFFERED}))
+
+        if error_code is not None:
+            self._send_json(_err(cmd_id, error_code))
+            return
+
+        self._send_json(_ok(cmd_id, CMD_REMATCH))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_rematch_decline(self, cmd_id: int) -> None:
+        assert self.username is not None
+        sender = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        error_code: int | None = None
+
+        with self.state.lock:
+            my_state = self.state.rematch_states.get(sender)
+            if self.state.active_sessions.get(sender) != STATUS_IDLE:
+                error_code = ERR_INVALID_STATE
+            elif my_state is None or not my_state.available:
+                error_code = ERR_NO_PENDING_OFFER
+            else:
+                opp = my_state.last_opponent
+                opp_state = self.state.rematch_states.get(opp)
+                if opp_state is None or not opp_state.offered:
+                    error_code = ERR_NO_PENDING_OFFER
+                else:
+                    self.state.rematch_states.pop(sender, None)
+                    self.state.rematch_states.pop(opp, None)
+                    opp_handler = self.state.handlers.get(opp)
+                    if opp_handler is not None:
+                        deliveries.append(
+                            (opp_handler, {"type": EVT_REMATCH_DECLINED, "user": sender})
+                        )
+
+        if error_code is not None:
+            self._send_json(_err(cmd_id, error_code))
+            return
+
+        self._send_json(_ok(cmd_id, CMD_REMATCH_DECLINE))
+        _dispatch_deliveries(deliveries)
+
+    def _handle_history(self, cmd_id: int, request: dict[str, Any]) -> None:
+        assert self.username is not None
+        sender = self.username
+        limit = request.get("limit", HISTORY_DEFAULT_LIMIT)
+        if not _is_strict_int(limit) or not (1 <= limit <= HISTORY_MAX_LIMIT):
+            self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+            return
+
+        mode: str | None = None
+        if "mode" in request and request["mode"] is not None:
+            mode = request["mode"]
+            if mode not in (HISTORY_MODE_PVP, HISTORY_MODE_BOT):
+                self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+                return
+
+        games: list[dict[str, Any]] = []
+        with self.state.lock:
+            for gid in reversed(self.state.finished_order):
+                rec = self.state.finished_games.get(gid)
+                if rec is None or (rec.red != sender and rec.yellow != sender):
+                    continue
+                if mode == HISTORY_MODE_PVP and rec.is_bot_match:
+                    continue
+                if mode == HISTORY_MODE_BOT and not rec.is_bot_match:
+                    continue
+
+                is_red = rec.red == sender
+                opponent = rec.yellow if is_red else rec.red
+                if rec.winner == COLOR_DRAW:
+                    result = RESULT_DRAW
+                elif (rec.winner == COLOR_RED and is_red) or (
+                    rec.winner == COLOR_YELLOW and not is_red
+                ):
+                    result = RESULT_WIN
+                else:
+                    result = RESULT_LOSS
+                elo_delta = rec.red_elo_delta if is_red else rec.yellow_elo_delta
+                games.append(
+                    {
+                        "game_id": rec.game_id,
+                        "opponent": opponent,
+                        "result": result,
+                        "elo_delta": elo_delta,
+                        "time": rec.ended_at,
+                    }
+                )
+                if len(games) >= limit:
+                    break
+
+        self._send_json(_ok(cmd_id, CMD_HISTORY, games=games))
+
+    def _handle_get_game(self, cmd_id: int, request: dict[str, Any]) -> None:
+        game_id = request.get("game_id")
+        if not _is_strict_int(game_id) or game_id <= 0:
+            self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+            return
+
+        with self.state.lock:
+            rec = self.state.finished_games.get(game_id)
+            if rec is None:
+                self._send_json(_err(cmd_id, ERR_GAME_NOT_FOUND))
+                return
+            payload = {
+                "game_id": rec.game_id,
+                "red": rec.red,
+                "yellow": rec.yellow,
+                "winner": rec.winner,
+                "moves": list(rec.moves),
+            }
+
+        self._send_json(_ok(cmd_id, CMD_GET_GAME, **payload))
 
 
 class MockServer(socketserver.ThreadingTCPServer):

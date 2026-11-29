@@ -1,8 +1,9 @@
-"""6x7 Connect Four game board screen and Game Over dialog (M3 core)."""
+"""6x7 Connect Four game board screen, Game Controls, and Game Over dialog (M3–M4)."""
 
 from __future__ import annotations
 
 import tkinter as tk
+from tkinter import messagebox
 from typing import Any, Callable
 
 import customtkinter as ctk
@@ -13,14 +14,27 @@ from protocol_const import (
     CELL_EMPTY,
     CELL_RED,
     CELL_YELLOW,
+    CMD_DRAW_ACCEPT,
+    CMD_DRAW_DECLINE,
+    CMD_DRAW_OFFER,
     CMD_MOVE,
+    CMD_REMATCH,
+    CMD_REMATCH_DECLINE,
+    CMD_RESIGN,
     CMD_SYNC,
     COLOR_RED,
     COLOR_YELLOW,
     CONNECT_TARGET,
     DEFAULT_TURN_TIME_SEC,
+    ERR_INVALID_STATE,
+    ERR_PLAYER_NOT_FOUND,
+    EVT_DRAW_DECLINED,
+    EVT_DRAW_OFFERED,
     EVT_GAME_OVER,
+    EVT_GAME_START,
     EVT_OPP_MOVE,
+    EVT_REMATCH_DECLINED,
+    EVT_REMATCH_OFFERED,
     REASON_BOARD_FULL,
     REASON_CONNECT4,
     REASON_DISCONNECT,
@@ -31,6 +45,7 @@ from protocol_const import (
     RESULT_LOSS,
     RESULT_WIN,
     format_error_message,
+    is_bot_user,
     opposite_color,
 )
 
@@ -135,6 +150,111 @@ def _center_toplevel(win: ctk.CTkToplevel, parent: ctk.CTkBaseClass, width: int,
         win.geometry(f"{width}x{height}")
 
 
+class DrawOfferDialog(ctk.CTkToplevel):
+    """Popup shown when receiving ``EVT_DRAW_OFFERED`` from opponent."""
+
+    def __init__(
+        self,
+        master: ctk.CTkBaseClass,
+        *,
+        opponent: str,
+        on_accept: Callable[[], None],
+        on_decline: Callable[[], None],
+        on_close: Callable[[], None],
+    ) -> None:
+        super().__init__(master)
+        self._on_accept = on_accept
+        self._on_decline = on_decline
+        self._on_close_cb = on_close
+        self._closed = False
+        self._busy = False
+
+        self.title("Đề nghị hòa")
+        self.resizable(False, False)
+        self.transient(master.winfo_toplevel())
+        _center_toplevel(self, master, 360, 190)
+        self.protocol("WM_DELETE_WINDOW", self._on_window_close)
+
+        self.grid_columnconfigure(0, weight=1)
+        card = ctk.CTkFrame(self, corner_radius=12)
+        card.grid(row=0, column=0, padx=18, pady=18, sticky="nsew")
+        card.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            card,
+            text="Đối thủ xin hòa",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="#FBBF24",
+        ).grid(row=0, column=0, padx=18, pady=(14, 6))
+
+        ctk.CTkLabel(
+            card,
+            text=f"{opponent} đề nghị kết thúc ván đấu với kết quả hòa.",
+            font=ctk.CTkFont(size=13),
+            wraplength=300,
+            justify="center",
+        ).grid(row=1, column=0, padx=18, pady=(0, 14))
+
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.grid(row=2, column=0, padx=18, pady=(0, 14), sticky="ew")
+        btn_row.grid_columnconfigure((0, 1), weight=1)
+
+        self.decline_btn = ctk.CTkButton(
+            btn_row,
+            text="Từ chối",
+            fg_color="#DC2626",
+            hover_color="#B91C1C",
+            command=self._handle_decline,
+        )
+        self.decline_btn.grid(row=0, column=0, padx=(0, 6), sticky="ew")
+
+        self.accept_btn = ctk.CTkButton(
+            btn_row,
+            text="Đồng ý hòa",
+            fg_color="#059669",
+            hover_color="#047857",
+            font=ctk.CTkFont(weight="bold"),
+            command=self._handle_accept,
+        )
+        self.accept_btn.grid(row=0, column=1, padx=(6, 0), sticky="ew")
+
+    def set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        if self._closed or not self.winfo_exists():
+            return
+        state = "disabled" if busy else "normal"
+        self.accept_btn.configure(state=state)
+        self.decline_btn.configure(state=state)
+
+    def _on_window_close(self) -> None:
+        if self._busy:
+            return
+        self._handle_decline()
+
+    def _handle_accept(self) -> None:
+        if self._busy or self._closed:
+            return
+        self.set_busy(True)
+        self._on_accept()
+
+    def _handle_decline(self) -> None:
+        if self._busy or self._closed:
+            return
+        self.set_busy(True)
+        self._on_decline()
+
+    def close_safely(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._on_close_cb()
+        try:
+            if self.winfo_exists():
+                self.destroy()
+        except Exception:
+            pass
+
+
 class GameOverDialog(ctk.CTkToplevel):
     """Modal summary shown when receiving ``EVT_GAME_OVER``."""
 
@@ -147,10 +267,14 @@ class GameOverDialog(ctk.CTkToplevel):
         reason: str,
         elo_delta: int,
         new_elo: int,
+        on_rematch: Callable[[], None],
+        on_replay: Callable[[], None],
         on_return_lobby: Callable[[], None],
         on_close: Callable[[], None],
     ) -> None:
         super().__init__(master)
+        self._on_rematch = on_rematch
+        self._on_replay = on_replay
         self._on_return_lobby = on_return_lobby
         self._on_close_cb = on_close
         self._closed = False
@@ -158,7 +282,7 @@ class GameOverDialog(ctk.CTkToplevel):
         self.title(f"Kết quả ván #{game_id}")
         self.resizable(False, False)
         self.transient(master.winfo_toplevel())
-        _center_toplevel(self, master, 400, 270)
+        _center_toplevel(self, master, 430, 330)
         self.protocol("WM_DELETE_WINDOW", self.close_safely)
 
         self.grid_columnconfigure(0, weight=1)
@@ -178,14 +302,14 @@ class GameOverDialog(ctk.CTkToplevel):
             card,
             text=f"Ván #{game_id} — {format_game_over_reason(reason)}",
             font=ctk.CTkFont(size=13),
-            wraplength=340,
+            wraplength=370,
             justify="center",
         ).grid(row=1, column=0, padx=20, pady=(0, 12))
 
         delta_str = format_elo_delta(elo_delta)
         elo_color = "#34D399" if elo_delta > 0 else ("#F87171" if elo_delta < 0 else "#93C5FD")
         elo_box = ctk.CTkFrame(card, corner_radius=10)
-        elo_box.grid(row=2, column=0, padx=24, pady=(0, 16), sticky="ew")
+        elo_box.grid(row=2, column=0, padx=24, pady=(0, 10), sticky="ew")
         elo_box.grid_columnconfigure((0, 1), weight=1)
 
         ctk.CTkLabel(
@@ -200,12 +324,43 @@ class GameOverDialog(ctk.CTkToplevel):
             font=ctk.CTkFont(size=14, weight="bold"),
         ).grid(row=0, column=1, padx=12, pady=10)
 
-        btn_row = ctk.CTkFrame(card, fg_color="transparent")
-        btn_row.grid(row=3, column=0, padx=20, pady=(0, 16), sticky="ew")
-        btn_row.grid_columnconfigure((0, 1), weight=1)
+        self.rematch_status_label = ctk.CTkLabel(
+            card,
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color="#93C5FD",
+            wraplength=370,
+            justify="center",
+        )
+        self.rematch_status_label.grid(row=3, column=0, padx=20, pady=(0, 8))
+
+        btn_row_top = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row_top.grid(row=4, column=0, padx=20, pady=(0, 8), sticky="ew")
+        btn_row_top.grid_columnconfigure((0, 1), weight=1)
+
+        self.rematch_btn = ctk.CTkButton(
+            btn_row_top,
+            text="Đấu lại",
+            fg_color="#059669",
+            hover_color="#047857",
+            font=ctk.CTkFont(weight="bold"),
+            command=self._handle_rematch,
+        )
+        self.rematch_btn.grid(row=0, column=0, padx=(0, 6), sticky="ew")
+
+        self.replay_btn = ctk.CTkButton(
+            btn_row_top,
+            text="Xem lại ván",
+            command=self._handle_replay,
+        )
+        self.replay_btn.grid(row=0, column=1, padx=(6, 0), sticky="ew")
+
+        btn_row_bottom = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row_bottom.grid(row=5, column=0, padx=20, pady=(0, 16), sticky="ew")
+        btn_row_bottom.grid_columnconfigure((0, 1), weight=1)
 
         self.inspect_btn = ctk.CTkButton(
-            btn_row,
+            btn_row_bottom,
             text="Xem lại bàn cờ",
             fg_color=("gray70", "gray30"),
             hover_color=("gray60", "gray40"),
@@ -214,12 +369,36 @@ class GameOverDialog(ctk.CTkToplevel):
         self.inspect_btn.grid(row=0, column=0, padx=(0, 6), sticky="ew")
 
         self.lobby_btn = ctk.CTkButton(
-            btn_row,
+            btn_row_bottom,
             text="Về sảnh",
+            fg_color="#374151",
+            hover_color="#4B5563",
             font=ctk.CTkFont(weight="bold"),
             command=self._handle_return_lobby,
         )
         self.lobby_btn.grid(row=0, column=1, padx=(6, 0), sticky="ew")
+
+    def update_rematch_ui(
+        self,
+        status_text: str,
+        *,
+        status_color: str = "#93C5FD",
+        btn_text: str | None = None,
+        btn_enabled: bool | None = None,
+    ) -> None:
+        if self._closed or not self.winfo_exists():
+            return
+        self.rematch_status_label.configure(text=status_text, text_color=status_color)
+        if btn_text is not None:
+            self.rematch_btn.configure(text=btn_text)
+        if btn_enabled is not None:
+            self.rematch_btn.configure(state="normal" if btn_enabled else "disabled")
+
+    def _handle_rematch(self) -> None:
+        self._on_rematch()
+
+    def _handle_replay(self) -> None:
+        self._on_replay()
 
     def _handle_return_lobby(self) -> None:
         self.close_safely()
@@ -282,9 +461,15 @@ class BoardFrame(ctk.CTkFrame):
         self._hover_col: int | None = None
         self._move_in_flight: bool = False
 
+        self._draw_offered_by_me: bool = False
+        self._rematch_offered_by_me: bool = False
+        self._rematch_offered_by_opp: bool = False
+        self._rematch_unavailable: bool = False
+
         self._timer_id: str | None = None
         self._anim_id: str | None = None
         self._anim_state: dict[str, Any] | None = None
+        self._draw_dialog: DrawOfferDialog | None = None
         self._game_over_dialog: GameOverDialog | None = None
 
         self.grid_columnconfigure(0, weight=1)
@@ -407,15 +592,55 @@ class BoardFrame(ctk.CTkFrame):
         self.sync_btn = ctk.CTkButton(
             self.controls_frame,
             text="Đồng bộ (SYNC)",
-            width=140,
+            width=130,
             command=self.request_sync,
         )
-        self.sync_btn.pack(side="left", padx=(0, 8))
+        self.sync_btn.pack(side="left", padx=(0, 6))
+
+        self.draw_btn = ctk.CTkButton(
+            self.controls_frame,
+            text="Xin hòa",
+            width=100,
+            fg_color="#D97706",
+            hover_color="#B45309",
+            command=self.request_draw_offer,
+        )
+        self.draw_btn.pack(side="left", padx=6)
+
+        self.resign_btn = ctk.CTkButton(
+            self.controls_frame,
+            text="Đầu hàng",
+            width=100,
+            fg_color="#DC2626",
+            hover_color="#B91C1C",
+            command=self.request_resign,
+        )
+        self.resign_btn.pack(side="left", padx=6)
+
+        self.rematch_btn = ctk.CTkButton(
+            self.controls_frame,
+            text="Đấu lại",
+            width=116,
+            fg_color="#059669",
+            hover_color="#047857",
+            state="disabled",
+            command=self.request_rematch,
+        )
+        self.rematch_btn.pack(side="left", padx=6)
+
+        self.replay_btn = ctk.CTkButton(
+            self.controls_frame,
+            text="Xem lại ván",
+            width=112,
+            state="disabled",
+            command=self.request_replay,
+        )
+        self.replay_btn.pack(side="left", padx=6)
 
         self.return_lobby_btn = ctk.CTkButton(
             self.controls_frame,
             text="Về sảnh",
-            width=120,
+            width=110,
             state="disabled",
             command=self._handle_return_lobby,
         )
@@ -455,9 +680,12 @@ class BoardFrame(ctk.CTkFrame):
         self.winning_cells = set()
         self._hover_col = None
         self._move_in_flight = False
+        self._draw_offered_by_me = False
+        self._rematch_offered_by_me = False
+        self._rematch_offered_by_opp = False
+        self._rematch_unavailable = False
 
-        self.sync_btn.configure(state="normal")
-        self.return_lobby_btn.configure(state="disabled")
+        self._refresh_controls_state()
         self._set_notice(
             "Đến lượt bạn! Hãy chọn cột để thả quân."
             if self.current_turn == self.my_color
@@ -469,13 +697,43 @@ class BoardFrame(ctk.CTkFrame):
         self._start_turn_timer()
 
     def cleanup(self) -> None:
-        """Cancel active timers/animations and close any open GameOverDialog."""
+        """Cancel active timers/animations and close any open dialogs."""
         self._stop_turn_timer()
         self._cancel_animation(commit=False)
+        if self._draw_dialog is not None:
+            self._draw_dialog.close_safely()
+            self._draw_dialog = None
         if self._game_over_dialog is not None:
             self._game_over_dialog.close_safely()
             self._game_over_dialog = None
         self._move_in_flight = False
+
+    def _refresh_controls_state(self) -> None:
+        is_bot = is_bot_user(self.opponent_username)
+        if self.game_over:
+            self.sync_btn.configure(state="disabled")
+            self.draw_btn.configure(state="disabled")
+            self.resign_btn.configure(state="disabled")
+            self.replay_btn.configure(state="normal")
+            self.return_lobby_btn.configure(state="normal")
+
+            if self._rematch_unavailable:
+                self.rematch_btn.configure(text="Đấu lại", state="disabled")
+            elif self._rematch_offered_by_me:
+                self.rematch_btn.configure(text="Đang chờ...", state="disabled")
+            elif self._rematch_offered_by_opp:
+                self.rematch_btn.configure(text="Chấp nhận đấu lại", state="normal")
+            else:
+                self.rematch_btn.configure(text="Đấu lại", state="normal")
+        else:
+            self.sync_btn.configure(state="normal")
+            self.resign_btn.configure(state="normal")
+            self.draw_btn.configure(
+                state="disabled" if (is_bot or self._draw_offered_by_me) else "normal"
+            )
+            self.rematch_btn.configure(text="Đấu lại", state="disabled")
+            self.replay_btn.configure(state="disabled")
+            self.return_lobby_btn.configure(state="disabled")
 
     def _set_notice(self, message: str, *, color: str = "#93C5FD") -> None:
         self.notice_label.configure(text=message, text_color=color)
@@ -761,12 +1019,21 @@ class BoardFrame(ctk.CTkFrame):
             self._draw_board()
             return False
 
+    def _clear_draw_offer_state(self) -> None:
+        """Reset pending draw offer state on valid move (#24)."""
+        self._draw_offered_by_me = False
+        if self._draw_dialog is not None:
+            self._draw_dialog.close_safely()
+            self._draw_dialog = None
+        self._refresh_controls_state()
+
     def _on_move_ok(self, msg: dict[str, Any]) -> None:
         self._move_in_flight = False
         col = msg.get("col")
         row = msg.get("row")
         if not isinstance(col, int) or not isinstance(row, int):
             return
+        self._clear_draw_offer_state()
         self._apply_piece(col, row, self.my_color, animate=True)
         if not self.game_over:
             self.current_turn = self.opp_color
@@ -813,19 +1080,232 @@ class BoardFrame(ctk.CTkFrame):
         self._update_header()
         self._draw_board()
 
+    def request_resign(self) -> None:
+        """Confirm with user and send ``CMD_RESIGN``."""
+        if self.game_over or not self.app.client.connected:
+            return
+        confirmed = messagebox.askyesno(
+            "Xác nhận đầu hàng",
+            "Bạn có chắc chắn muốn đầu hàng ván đấu này không?",
+        )
+        if not confirmed or self.game_over or not self.app.client.connected:
+            return
+        try:
+            self.app.client.send_command(
+                CMD_RESIGN,
+                on_ok=lambda _m: self._set_notice("Đã gửi yêu cầu đầu hàng.", color="#FBBF24"),
+                on_err=lambda m: self._set_notice(
+                    format_error_message(m.get("code"), m.get("reason")), color="#F87171"
+                ),
+            )
+        except ConnectionError as exc:
+            self._set_notice(f"Lỗi đầu hàng: {exc}", color="#F87171")
+
+    def request_draw_offer(self) -> None:
+        """Send ``CMD_DRAW_OFFER`` to opponent."""
+        if (
+            self.game_over
+            or is_bot_user(self.opponent_username)
+            or self._draw_offered_by_me
+            or not self.app.client.connected
+        ):
+            return
+        try:
+            self.app.client.send_command(
+                CMD_DRAW_OFFER,
+                on_ok=self._on_draw_offer_ok,
+                on_err=lambda m: self._set_notice(
+                    format_error_message(m.get("code"), m.get("reason")), color="#F87171"
+                ),
+            )
+        except ConnectionError as exc:
+            self._set_notice(f"Lỗi xin hòa: {exc}", color="#F87171")
+
+    def _on_draw_offer_ok(self, _msg: dict[str, Any]) -> None:
+        if self.game_over:
+            return
+        self._draw_offered_by_me = True
+        self._refresh_controls_state()
+        self._set_notice(f"Đã gửi lời xin hòa tới {self.opponent_username}.", color="#FBBF24")
+
+    def _send_draw_accept(self) -> None:
+        if not self.app.client.connected:
+            self._clear_draw_offer_state()
+            return
+        try:
+            self.app.client.send_command(
+                CMD_DRAW_ACCEPT,
+                on_ok=lambda _m: self._clear_draw_offer_state(),
+                on_err=self._on_draw_reply_err,
+            )
+        except ConnectionError as exc:
+            self._clear_draw_offer_state()
+            self._set_notice(f"Lỗi đồng ý hòa: {exc}", color="#F87171")
+
+    def _send_draw_decline(self) -> None:
+        if not self.app.client.connected:
+            self._clear_draw_offer_state()
+            return
+        try:
+            self.app.client.send_command(
+                CMD_DRAW_DECLINE,
+                on_ok=lambda _m: self._on_draw_decline_sent(),
+                on_err=self._on_draw_reply_err,
+            )
+        except ConnectionError as exc:
+            self._clear_draw_offer_state()
+            self._set_notice(f"Lỗi từ chối hòa: {exc}", color="#F87171")
+
+    def _on_draw_decline_sent(self) -> None:
+        self._clear_draw_offer_state()
+        self._set_notice("Đã từ chối lời xin hòa.", color="#93C5FD")
+
+    def _on_draw_reply_err(self, msg: dict[str, Any]) -> None:
+        self._clear_draw_offer_state()
+        self._set_notice(format_error_message(msg.get("code"), msg.get("reason")), color="#F87171")
+
+    def request_rematch(self) -> None:
+        """Send ``CMD_REMATCH`` after GAME_OVER."""
+        if (
+            not self.game_over
+            or self._rematch_offered_by_me
+            or self._rematch_unavailable
+            or not self.app.client.connected
+        ):
+            return
+        try:
+            self.app.client.send_command(
+                CMD_REMATCH,
+                on_ok=self._on_rematch_ok,
+                on_err=self._on_rematch_err,
+            )
+        except ConnectionError as exc:
+            self._set_notice(f"Lỗi yêu cầu đấu lại: {exc}", color="#F87171")
+
+    def _on_rematch_ok(self, _msg: dict[str, Any]) -> None:
+        if not self.game_over:
+            return
+        self._rematch_offered_by_me = True
+        status_text = (
+            f"Đã gửi lời mời đấu lại tới {self.opponent_username}. Đang chờ phản hồi..."
+        )
+        self._set_notice(status_text, color="#93C5FD")
+        self._refresh_controls_state()
+        if self._game_over_dialog is not None:
+            self._game_over_dialog.update_rematch_ui(
+                status_text,
+                status_color="#93C5FD",
+                btn_text="Đang chờ...",
+                btn_enabled=False,
+            )
+
+    def _on_rematch_err(self, msg: dict[str, Any]) -> None:
+        code = msg.get("code")
+        err_text = format_error_message(code, msg.get("reason"))
+        if code in (ERR_PLAYER_NOT_FOUND, ERR_INVALID_STATE):
+            self._rematch_unavailable = True
+            self._rematch_offered_by_me = False
+            self._rematch_offered_by_opp = False
+            self._refresh_controls_state()
+            if self._game_over_dialog is not None:
+                self._game_over_dialog.update_rematch_ui(
+                    err_text,
+                    status_color="#F87171",
+                    btn_text="Đấu lại",
+                    btn_enabled=False,
+                )
+        self._set_notice(err_text, color="#F87171")
+
+    def request_replay(self) -> None:
+        """Open ReplayFrame for the finished game."""
+        if not self.game_over or self.game_id <= 0 or not hasattr(self.app, "open_replay"):
+            return
+        if self._game_over_dialog is not None:
+            self._game_over_dialog.close_safely()
+        self.app.open_replay(
+            self.game_id,
+            return_to="board",
+            on_err=lambda m: self._set_notice(
+                format_error_message(m.get("code"), m.get("reason")), color="#F87171"
+            ),
+        )
+
     def on_server_event(self, msg: dict[str, Any]) -> None:
-        """Handle in-game server push events routed from ``ConnectFourApp``."""
+        """Handle in-game and post-game server push events routed from ``ConnectFourApp``."""
         evt = msg.get("type")
         if evt == EVT_OPP_MOVE:
             self._handle_opp_move(msg)
         elif evt == EVT_GAME_OVER:
             self._handle_game_over(msg)
+        elif evt == EVT_DRAW_OFFERED:
+            self._handle_draw_offered()
+        elif evt == EVT_DRAW_DECLINED:
+            self._draw_offered_by_me = False
+            self._refresh_controls_state()
+            self._set_notice(f"{self.opponent_username} đã từ chối xin hòa.", color="#FBBF24")
+        elif evt == EVT_REMATCH_OFFERED:
+            self._handle_rematch_offered()
+        elif evt == EVT_REMATCH_DECLINED:
+            self._handle_rematch_declined(msg)
+        elif evt == EVT_GAME_START:
+            if hasattr(self.app, "on_game_start"):
+                self.app.on_game_start(msg)
+
+    def _handle_draw_offered(self) -> None:
+        if self.game_over:
+            return
+        if self._draw_dialog is not None:
+            self._draw_dialog.close_safely()
+        self._draw_dialog = DrawOfferDialog(
+            self,
+            opponent=self.opponent_username,
+            on_accept=self._send_draw_accept,
+            on_decline=self._send_draw_decline,
+            on_close=self._clear_draw_dialog,
+        )
+
+    def _clear_draw_dialog(self) -> None:
+        self._draw_dialog = None
+
+    def _handle_rematch_offered(self) -> None:
+        if not self.game_over:
+            return
+        self._rematch_offered_by_opp = True
+        status_text = f"{self.opponent_username} muốn đấu lại với bạn!"
+        self._set_notice(status_text, color="#34D399")
+        self._refresh_controls_state()
+        if self._game_over_dialog is not None:
+            self._game_over_dialog.update_rematch_ui(
+                status_text,
+                status_color="#34D399",
+                btn_text="Chấp nhận đấu lại",
+                btn_enabled=True,
+            )
+
+    def _handle_rematch_declined(self, msg: dict[str, Any]) -> None:
+        if not self.game_over:
+            return
+        user = str(msg.get("user") or self.opponent_username)
+        self._rematch_unavailable = True
+        self._rematch_offered_by_me = False
+        self._rematch_offered_by_opp = False
+        status_text = f"{user} đã từ chối đấu lại hoặc rời sảnh."
+        self._set_notice(status_text, color="#FBBF24")
+        self._refresh_controls_state()
+        if self._game_over_dialog is not None:
+            self._game_over_dialog.update_rematch_ui(
+                status_text,
+                status_color="#FBBF24",
+                btn_text="Đấu lại",
+                btn_enabled=False,
+            )
 
     def _handle_opp_move(self, msg: dict[str, Any]) -> None:
         col = msg.get("col")
         row = msg.get("row")
         if not isinstance(col, int) or not isinstance(row, int):
             return
+        self._clear_draw_offer_state()
         self._apply_piece(col, row, self.opp_color, animate=True)
         if not self.game_over:
             self.current_turn = self.my_color
@@ -836,6 +1316,10 @@ class BoardFrame(ctk.CTkFrame):
     def _handle_game_over(self, msg: dict[str, Any]) -> None:
         self.game_over = True
         self._move_in_flight = False
+        self._draw_offered_by_me = False
+        if self._draw_dialog is not None:
+            self._draw_dialog.close_safely()
+            self._draw_dialog = None
         self._stop_turn_timer()
         self._cancel_animation(commit=True)
 
@@ -855,8 +1339,7 @@ class BoardFrame(ctk.CTkFrame):
             elif result == RESULT_LOSS:
                 self.winning_cells = set(find_winning_cells(self.grid_state, self.opp_color))
 
-        self.sync_btn.configure(state="disabled")
-        self.return_lobby_btn.configure(state="normal")
+        self._refresh_controls_state()
 
         summary_title, summary_color = _RESULT_STYLE.get(result, ("KẾT THÚC", "#93C5FD"))
         self._set_notice(
@@ -876,6 +1359,8 @@ class BoardFrame(ctk.CTkFrame):
             reason=reason,
             elo_delta=elo_delta,
             new_elo=new_elo,
+            on_rematch=self.request_rematch,
+            on_replay=self.request_replay,
             on_return_lobby=self._handle_return_lobby,
             on_close=self._clear_game_over_dialog,
         )
@@ -884,5 +1369,16 @@ class BoardFrame(ctk.CTkFrame):
         self._game_over_dialog = None
 
     def _handle_return_lobby(self) -> None:
+        if (
+            self.game_over
+            and self._rematch_offered_by_opp
+            and not self._rematch_unavailable
+            and self.app.client.connected
+        ):
+            self._rematch_unavailable = True
+            try:
+                self.app.client.send_command(CMD_REMATCH_DECLINE)
+            except ConnectionError:
+                pass
         if hasattr(self.app, "return_to_lobby"):
             self.app.return_to_lobby()

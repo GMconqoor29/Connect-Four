@@ -18,8 +18,10 @@ import customtkinter as ctk
 from gui_auth import AuthFrame
 from gui_board import BoardFrame
 from gui_lobby import LobbyFrame
+from gui_replay import ReplayFrame
 from network_client import NetworkClient
 from protocol_const import (
+    CMD_GET_GAME,
     CMD_LOGOUT,
     DEFAULT_ELO,
     DEFAULT_HOST,
@@ -60,6 +62,7 @@ class ConnectFourApp(ctk.CTk):
             "auth": AuthFrame(self, app=self, on_login_success=self.on_login_success),
             "lobby": LobbyFrame(self, app=self),
             "board": BoardFrame(self, app=self),
+            "replay": ReplayFrame(self, app=self),
         }
         self._active_frame_name = ""
         self.show_frame("auth")
@@ -154,6 +157,59 @@ class ConnectFourApp(ctk.CTk):
             lobby_frame.return_from_match(new_elo=self.current_elo)
         self.show_frame("lobby")
 
+    def open_replay(
+        self,
+        game_id: int,
+        *,
+        return_to: str = "lobby",
+        on_err: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        """Fetch game moves via ``CMD_GET_GAME`` and open ``ReplayFrame``."""
+        if not self.client.connected:
+            return
+        try:
+            self.client.send_command(
+                CMD_GET_GAME,
+                {"game_id": game_id},
+                on_ok=lambda msg: self._on_get_game_ok(msg, return_to=return_to),
+                on_err=on_err or self._show_error,
+            )
+        except ConnectionError as exc:
+            messagebox.showerror("Thông báo lỗi", f"Không thể tải dữ liệu ván đấu: {exc}")
+
+    def _on_get_game_ok(self, msg: dict[str, Any], *, return_to: str) -> None:
+        lobby_frame = self.frames.get("lobby")
+        if isinstance(lobby_frame, LobbyFrame):
+            for modal in list(lobby_frame._active_modals):
+                close_fn = getattr(modal, "close_safely", None)
+                if callable(close_fn):
+                    close_fn()
+
+        replay_frame = self.frames.get("replay")
+        assert isinstance(replay_frame, ReplayFrame)
+        try:
+            replay_frame.load_game(msg, return_to=return_to)
+        except ValueError as exc:
+            messagebox.showerror("Lỗi dữ liệu Replay", str(exc))
+            return
+        self.show_frame("replay")
+
+    def close_replay(self, target_frame: str = "lobby") -> None:
+        """Clean up ``ReplayFrame`` and return to ``target_frame``."""
+        replay_frame = self.frames.get("replay")
+        if isinstance(replay_frame, ReplayFrame):
+            replay_frame.cleanup()
+
+        if target_frame == "lobby":
+            lobby_frame = self.frames.get("lobby")
+            if isinstance(lobby_frame, LobbyFrame):
+                lobby_frame.refresh_players()
+                lobby_frame.refresh_rooms()
+        if target_frame in self.frames:
+            self.show_frame(target_frame)
+        else:
+            self.show_frame("lobby")
+
     def logout(self) -> None:
         """Send LOGOUT to server and return cleanly to AuthFrame."""
         if not self.client.connected:
@@ -172,6 +228,9 @@ class ConnectFourApp(ctk.CTk):
             self._finish_logout()
 
     def _cleanup_all_frames(self) -> None:
+        replay_frame = self.frames.get("replay")
+        if isinstance(replay_frame, ReplayFrame):
+            replay_frame.cleanup()
         board_frame = self.frames.get("board")
         if isinstance(board_frame, BoardFrame):
             board_frame.cleanup()

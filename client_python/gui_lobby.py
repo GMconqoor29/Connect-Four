@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Callable
 
 import customtkinter as ctk
@@ -13,6 +14,7 @@ from protocol_const import (
     CMD_CHANGEPASS,
     CMD_CREATE_ROOM,
     CMD_DECLINE,
+    CMD_HISTORY,
     CMD_JOIN_ROOM,
     CMD_LEAVE_ROOM,
     CMD_LIST_PLAYERS,
@@ -30,6 +32,12 @@ from protocol_const import (
     EVT_ROOM_JOINED,
     EVT_ROOM_LEFT,
     EVT_STATUS_CHANGE,
+    HISTORY_DEFAULT_LIMIT,
+    HISTORY_MODE_BOT,
+    HISTORY_MODE_PVP,
+    RESULT_DRAW,
+    RESULT_LOSS,
+    RESULT_WIN,
     ROOM_STATUS_WAITING,
     STATUS_IDLE,
     STATUS_IN_GAME,
@@ -498,6 +506,215 @@ class ChangePasswordDialog(ctk.CTkToplevel):
             pass
 
 
+class HistoryDialog(ctk.CTkToplevel):
+    """Modal listing past games with All / PvP / vs Bot tabs and Replay buttons."""
+
+    TAB_ALL = "Tất cả"
+    TAB_PVP = "PvP (Đấu người)"
+    TAB_BOT = "vs Bot (Đấu máy)"
+
+    _MODE_BY_TAB: dict[str, str | None] = {
+        TAB_ALL: None,
+        TAB_PVP: HISTORY_MODE_PVP,
+        TAB_BOT: HISTORY_MODE_BOT,
+    }
+    _RESULT_BADGE: dict[str, tuple[str, str]] = {
+        RESULT_WIN: ("Thắng", "#34D399"),
+        RESULT_LOSS: ("Thua", "#F87171"),
+        RESULT_DRAW: ("Hòa", "#FBBF24"),
+    }
+
+    def __init__(
+        self,
+        master: ctk.CTkBaseClass,
+        app: Any,
+        *,
+        on_watch_replay: Callable[[int], None],
+        on_close: Callable[[HistoryDialog], None] | None = None,
+    ) -> None:
+        super().__init__(master)
+        self.app = app
+        self._on_watch_replay = on_watch_replay
+        self._on_close_cb = on_close
+        self._closed = False
+        self._current_tab = self.TAB_ALL
+        self.games: list[dict[str, Any]] = []
+
+        self.title("Lịch sử đấu")
+        self.resizable(False, False)
+        self.transient(master.winfo_toplevel())
+        _center_toplevel(self, master, 620, 480)
+        self.protocol("WM_DELETE_WINDOW", self.close_safely)
+
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        card = ctk.CTkFrame(self, corner_radius=12)
+        card.grid(row=0, column=0, padx=16, pady=16, sticky="nsew")
+        card.grid_columnconfigure(0, weight=1)
+        card.grid_rowconfigure(2, weight=1)
+
+        top = ctk.CTkFrame(card, fg_color="transparent")
+        top.grid(row=0, column=0, padx=16, pady=(14, 8), sticky="ew")
+        top.grid_columnconfigure(0, weight=1)
+
+        self.filter_seg = ctk.CTkSegmentedButton(
+            top,
+            values=[self.TAB_ALL, self.TAB_PVP, self.TAB_BOT],
+            command=self._on_tab_change,
+        )
+        self.filter_seg.set(self.TAB_ALL)
+        self.filter_seg.grid(row=0, column=0, padx=(0, 8), sticky="ew")
+
+        self.refresh_btn = ctk.CTkButton(
+            top,
+            text="Làm mới",
+            width=90,
+            height=30,
+            command=self.refresh,
+        )
+        self.refresh_btn.grid(row=0, column=1, sticky="e")
+
+        self.status_label = ctk.CTkLabel(
+            card,
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color="#93C5FD",
+            anchor="w",
+        )
+        self.status_label.grid(row=1, column=0, padx=16, pady=(0, 4), sticky="ew")
+
+        self.scroll = ctk.CTkScrollableFrame(card, corner_radius=8)
+        self.scroll.grid(row=2, column=0, padx=16, pady=(0, 12), sticky="nsew")
+        self.scroll.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkButton(
+            card,
+            text="Đóng",
+            height=34,
+            fg_color="#374151",
+            hover_color="#4B5563",
+            command=self.close_safely,
+        ).grid(row=3, column=0, padx=16, pady=(0, 14), sticky="e")
+
+        self.refresh()
+
+    def _on_tab_change(self, tab: str) -> None:
+        self._current_tab = tab
+        self.refresh()
+
+    def refresh(self) -> None:
+        if self._closed or not self.app.client.connected:
+            return
+        mode = self._MODE_BY_TAB.get(self._current_tab)
+        payload: dict[str, Any] = {"limit": HISTORY_DEFAULT_LIMIT}
+        if mode is not None:
+            payload["mode"] = mode
+        self.status_label.configure(text="Đang tải lịch sử đấu...", text_color="#93C5FD")
+        try:
+            self.app.client.send_command(
+                CMD_HISTORY,
+                payload,
+                on_ok=self._on_history_ok,
+                on_err=self._on_history_err,
+            )
+        except ConnectionError as exc:
+            self.status_label.configure(text=f"Không thể tải lịch sử: {exc}", text_color="#F87171")
+
+    def _on_history_ok(self, msg: dict[str, Any]) -> None:
+        if self._closed or not self.winfo_exists():
+            return
+        self.games = list(msg.get("games", []))
+        self.status_label.configure(
+            text=f"Hiển thị {len(self.games)} ván gần nhất ({self._current_tab}).",
+            text_color="#93C5FD",
+        )
+        self._render_games()
+
+    def _on_history_err(self, msg: dict[str, Any]) -> None:
+        if self._closed or not self.winfo_exists():
+            return
+        self.status_label.configure(
+            text=format_error_message(msg.get("code"), msg.get("reason")),
+            text_color="#F87171",
+        )
+
+    def _render_games(self) -> None:
+        for child in self.scroll.winfo_children():
+            child.destroy()
+
+        if not self.games:
+            ctk.CTkLabel(
+                self.scroll,
+                text="Chưa có ván đấu nào trong mục này.",
+                text_color=("gray45", "gray65"),
+            ).grid(row=0, column=0, pady=28)
+            return
+
+        for idx, game in enumerate(self.games):
+            game_id = int(game.get("game_id", 0))
+            opponent = str(game.get("opponent", "?"))
+            result = str(game.get("result", RESULT_DRAW))
+            elo_delta = int(game.get("elo_delta", 0))
+            ts = game.get("time")
+
+            row = ctk.CTkFrame(self.scroll, corner_radius=8)
+            row.grid(row=idx, column=0, pady=4, padx=4, sticky="ew")
+            row.grid_columnconfigure(0, weight=1)
+
+            res_text, res_color = self._RESULT_BADGE.get(result, (result, "#93C5FD"))
+            delta_str = f"+{elo_delta}" if elo_delta > 0 else str(elo_delta)
+            time_str = ""
+            if isinstance(ts, (int, float)) and not isinstance(ts, bool) and ts > 0:
+                time_str = f" · {datetime.fromtimestamp(ts).strftime('%d/%m/%Y %H:%M')}"
+
+            left = ctk.CTkFrame(row, fg_color="transparent")
+            left.grid(row=0, column=0, padx=10, pady=8, sticky="w")
+
+            ctk.CTkLabel(
+                left,
+                text=f"Ván #{game_id} — vs {opponent}",
+                font=ctk.CTkFont(size=13, weight="bold"),
+            ).pack(anchor="w")
+            ctk.CTkLabel(
+                left,
+                text=f"ELO: {delta_str}{time_str}",
+                font=ctk.CTkFont(size=12),
+                text_color=("gray45", "gray65"),
+            ).pack(anchor="w")
+
+            right = ctk.CTkFrame(row, fg_color="transparent")
+            right.grid(row=0, column=1, padx=10, pady=8, sticky="e")
+
+            ctk.CTkLabel(
+                right,
+                text=res_text,
+                font=ctk.CTkFont(size=12, weight="bold"),
+                text_color=res_color,
+                width=52,
+            ).pack(side="left", padx=(0, 8))
+
+            ctk.CTkButton(
+                right,
+                text="Xem lại",
+                width=84,
+                height=28,
+                command=lambda gid=game_id: self._on_watch_replay(gid),
+            ).pack(side="left")
+
+    def close_safely(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self._on_close_cb is not None:
+            self._on_close_cb(self)
+        try:
+            if self.winfo_exists():
+                self.destroy()
+        except Exception:
+            pass
+
+
 class IncomingChallengeDialog(ctk.CTkToplevel):
     """Popup shown when receiving ``EVT_CHALLENGED`` with 30s countdown."""
 
@@ -712,11 +929,22 @@ class LobbyFrame(ctk.CTkFrame):
         self.profile_btn = ctk.CTkButton(
             header_btns,
             text="Hồ sơ",
-            width=96,
+            width=90,
             height=34,
             command=lambda: self._open_profile(),
         )
         self.profile_btn.pack(side="left", padx=(0, 8))
+
+        self.history_btn = ctk.CTkButton(
+            header_btns,
+            text="Lịch sử",
+            width=90,
+            height=34,
+            fg_color="#059669",
+            hover_color="#047857",
+            command=self._open_history,
+        )
+        self.history_btn.pack(side="left", padx=(0, 8))
 
         self.changepass_btn = ctk.CTkButton(
             header_btns,
@@ -1223,6 +1451,27 @@ class LobbyFrame(ctk.CTkFrame):
     def _open_change_password(self) -> None:
         dlg = ChangePasswordDialog(self, self.app, on_close=self._unregister_modal)
         self._register_modal(dlg)
+
+    def _open_history(self) -> None:
+        if not self.app.client.connected:
+            return
+        dlg = HistoryDialog(
+            self,
+            self.app,
+            on_watch_replay=self._watch_replay_from_history,
+            on_close=self._unregister_modal,
+        )
+        self._register_modal(dlg)
+
+    def _watch_replay_from_history(self, game_id: int) -> None:
+        if hasattr(self.app, "open_replay"):
+            self.app.open_replay(
+                game_id,
+                return_to="lobby",
+                on_err=lambda m: self.show_notice(
+                    format_error_message(m.get("code"), m.get("reason")), color="#F87171"
+                ),
+            )
 
     def _open_create_room_dialog(self) -> None:
         if self._local_status != STATUS_IDLE:
