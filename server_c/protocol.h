@@ -7,8 +7,8 @@
  *  - Phạm Song Hào    (20235930)
  *  - Nguyễn Đức Hoàng (20235938)
  *
- * Specification: Protocol Version 2.0 (NDJSON)
- * Reference: docs/protocol_ndjson.md, phan_chia_viec_va_cau_truc.md
+ * Specification: Protocol Version 2.1 (NDJSON)
+ * Reference: protocol_ndjson.md, protocol_ndjson_en.md, PLAN.md
  *
  * This header defines all constants, command names, event names, JSON keys,
  * error codes, error reason strings, enums, data structures, and helper validators
@@ -32,7 +32,7 @@ extern "C" {
 /* 1. Protocol Version & Transport Configuration                             */
 /* ========================================================================= */
 
-#define PROTOCOL_VERSION                "2.0"
+#define PROTOCOL_VERSION                "2.1"
 #define PROTOCOL_DEFAULT_PORT           5000
 
 /**
@@ -497,6 +497,8 @@ typedef struct {
 /** Rematch session tracking flags (for lobby and match lifecycle) */
 typedef struct {
     char last_opponent[USERNAME_MAX_LEN + 1];
+    PieceColor last_color;  /* Piece color (PIECE_RED or PIECE_YELLOW) in previous game */
+    int last_turn_time_sec; /* Turn time setting from previous game */
     bool rematch_available; /* true immediately after game ends until either leaves IDLE or starts FIND_MATCH */
     bool rematch_offered;   /* true if this player has already sent REMATCH */
 } ProtocolRematchState;
@@ -606,6 +608,15 @@ static inline char protocol_piece_to_char(PieceColor color) {
 static inline PieceColor protocol_char_to_piece(char c) {
     if (c == CELL_RED) return PIECE_RED;
     if (c == CELL_YELLOW) return PIECE_YELLOW;
+    return PIECE_NONE;
+}
+
+/**
+ * @brief Return the opposite player's piece color (RED <-> YELLOW).
+ */
+static inline PieceColor protocol_opposite_color(PieceColor color) {
+    if (color == PIECE_RED) return PIECE_YELLOW;
+    if (color == PIECE_YELLOW) return PIECE_RED;
     return PIECE_NONE;
 }
 
@@ -764,8 +775,52 @@ static inline GameOverReason protocol_game_over_reason_from_str(const char *str)
 }
 
 /**
- * @brief Validate if a command is allowed given the current connection state.
+ * @brief Check if a command string is a recognized client command in the protocol.
+ *        Call this BEFORE protocol_is_cmd_allowed_in_state() so unknown commands
+ *        return ERR_UNKNOWN_COMMAND (100) rather than ERR_INVALID_STATE (400).
+ *
+ * @param cmd The command string from JSON "type" field.
+ * @return true if cmd matches one of the 31 defined client commands, false otherwise.
+ */
+static inline bool protocol_is_known_command(const char *cmd) {
+    if (!cmd) return false;
+    return (strcmp(cmd, CMD_REGISTER) == 0 ||
+            strcmp(cmd, CMD_LOGIN) == 0 ||
+            strcmp(cmd, CMD_LOGOUT) == 0 ||
+            strcmp(cmd, CMD_CHANGEPASS) == 0 ||
+            strcmp(cmd, CMD_PROFILE) == 0 ||
+            strcmp(cmd, CMD_LIST_PLAYERS) == 0 ||
+            strcmp(cmd, CMD_CREATE_ROOM) == 0 ||
+            strcmp(cmd, CMD_JOIN_ROOM) == 0 ||
+            strcmp(cmd, CMD_LEAVE_ROOM) == 0 ||
+            strcmp(cmd, CMD_LIST_ROOMS) == 0 ||
+            strcmp(cmd, CMD_CHALLENGE) == 0 ||
+            strcmp(cmd, CMD_ACCEPT) == 0 ||
+            strcmp(cmd, CMD_DECLINE) == 0 ||
+            strcmp(cmd, CMD_PLAY_BOT) == 0 ||
+            strcmp(cmd, CMD_MOVE) == 0 ||
+            strcmp(cmd, CMD_SYNC) == 0 ||
+            strcmp(cmd, CMD_RESIGN) == 0 ||
+            strcmp(cmd, CMD_DRAW_OFFER) == 0 ||
+            strcmp(cmd, CMD_DRAW_ACCEPT) == 0 ||
+            strcmp(cmd, CMD_DRAW_DECLINE) == 0 ||
+            strcmp(cmd, CMD_PAUSE_OFFER) == 0 ||
+            strcmp(cmd, CMD_PAUSE_ACCEPT) == 0 ||
+            strcmp(cmd, CMD_PAUSE_DECLINE) == 0 ||
+            strcmp(cmd, CMD_RESUME) == 0 ||
+            strcmp(cmd, CMD_REMATCH) == 0 ||
+            strcmp(cmd, CMD_REMATCH_DECLINE) == 0 ||
+            strcmp(cmd, CMD_HISTORY) == 0 ||
+            strcmp(cmd, CMD_GET_GAME) == 0 ||
+            strcmp(cmd, CMD_FIND_MATCH) == 0 ||
+            strcmp(cmd, CMD_CANCEL_MATCH) == 0 ||
+            strcmp(cmd, CMD_PING) == 0);
+}
+
+/**
+ * @brief Validate if a known command is allowed given the current connection state.
  *        Implements the transition matrix from Section 4 of protocol_ndjson.md.
+ *        Caller should check protocol_is_known_command(cmd) first to report ERR 100.
  *
  * @param cmd The command string (e.g., "LOGIN", "MOVE", "PING")
  * @param state Current ClientState (CONNECTED, IDLE, IN_ROOM, IN_GAME)

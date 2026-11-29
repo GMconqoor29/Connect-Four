@@ -1,6 +1,6 @@
 # Đặc tả giao thức tầng ứng dụng: Connect Four Online (NDJSON)
 
-Nhóm 11. Phiên bản giao thức: **2.0** (chuyển từ dạng text sang NDJSON)
+Nhóm 11. Phiên bản giao thức: **2.1** (chuẩn hóa thứ tự tạo ván với PostgreSQL, keep-alive từ lúc mở kết nối, thứ tự kiểm tra bảo mật `LOGIN`, và danh mục 32 trường hợp biên)
 
 Tài liệu này là chuẩn chung giữa **server (C)** và **client (Python)**. Mọi thay đổi phải được cả nhóm đồng ý và cập nhật tại đây trước khi code.
 
@@ -170,6 +170,7 @@ Trong các bảng dưới, cột "Lệnh" chỉ liệt kê các trường ngoài
 | `PROFILE` (`user` tuỳ chọn) | `user`, `elo`, `wins`, `losses`, `draws`, `bot_wins`, `bot_losses`, `bot_draws` | 301, 500 |
 
 - Nếu bỏ `user` trong `PROFILE`, server trả hồ sơ của chính người gửi (`wins`, `losses`, `draws` là thành tích đấu người PvP; `bot_wins`, `bot_losses`, `bot_draws` là thành tích đấu với Bot để hiển thị ở tab **vs Bot**).
+- **Thứ tự kiểm tra bảo mật của `LOGIN`:** Server kiểm tra định dạng (`ERR 105`) và xác thực mật khẩu trong DB (`ERR 102`) **trước**, chỉ khi đúng mật khẩu mới kiểm tra tài khoản đã đăng nhập ở kết nối khác hay chưa (`ERR 104`) để tránh lộ trạng thái online khi chưa biết mật khẩu.
 - **Chặn đăng ký và đăng nhập tên Bot:**
   - Không cho phép `REGISTER` với `user` bắt đầu bằng tiền tố hệ thống `BOT_` (không phân biệt hoa thường, trả `ERR 103 username_taken`).
   - Các tài khoản hệ thống (`BOT_EASY`, `BOT_MEDIUM`, `BOT_HARD`) có `password_hash = NULL` trong DB; mọi nỗ lực `LOGIN` vào tài khoản Bot đều bị từ chối với `ERR 102 bad_credentials`.
@@ -184,7 +185,7 @@ Trong các bảng dưới, cột "Lệnh" chỉ liệt kê các trường ngoài
 
 Server trả tối đa **40** người chơi (ưu tiên người đang rảnh).
 
-Sự kiện server tự gửi cho người đang ở sảnh khi trạng thái ai đó đổi (tuỳ chọn, giúp danh sách cập nhật thời gian thực):
+Sự kiện server tự gửi cho người đang ở sảnh hoặc phòng chờ (`IDLE`, `IN_ROOM`) khi trạng thái ai đó đổi (tuỳ chọn, giúp danh sách cập nhật thời gian thực):
 
 ```json
 {"type":"STATUS_CHANGE","user":"hao","status":"IN_GAME"}
@@ -197,7 +198,7 @@ Sự kiện server tự gửi cho người đang ở sảnh khi trạng thái ai
 | Lệnh (trường) | Dữ liệu trong `OK` | Lỗi |
 |---|---|---|
 | `CREATE_ROOM` (`turn_time` tuỳ chọn) | `room_id`, `turn_time` | 101, 400 |
-| `JOIN_ROOM` (`room_id`) | `room_id` | 401, 402 |
+| `JOIN_ROOM` (`room_id`) | `room_id` | 401, 402, 500 |
 | `LEAVE_ROOM` | không có | 400 |
 | `LIST_ROOMS` | `rooms`: mảng các `{"room_id","host","players","status","turn_time"}` với `status` là `WAITING` hoặc `PLAYING` | |
 
@@ -212,25 +213,25 @@ Sự kiện:
 ```
 
 - `ROOM_JOINED` gửi cho chủ phòng khi có người vào phòng.
-- `ROOM_LEFT` gửi cho người còn lại khi có người rời.
+- `ROOM_LEFT` dự phòng trong giao thức khi có người rời phòng nhiều người; với phòng 2 người tự động vào trận ngay khi khách vào, lúc `WAITING` chỉ có chủ phòng nên `LEAVE_ROOM` xóa thẳng phòng chờ mà không phát `ROOM_LEFT`.
 
-**Lưu ý:** Phòng trong Connect Four có sức chứa 2 người. Khi khách (guest) vào phòng, server gửi `ROOM_JOINED` cho host để thông báo, rồi tự động bắt đầu ván đấu ngay bằng `GAME_START` gửi cho cả hai bên (chủ phòng cầm quân `RED`, dùng `turn_time` của phòng). Không thể `LEAVE_ROOM` khi đang trong ván; dùng `RESIGN`.
+**Lưu ý:** Phòng trong Connect Four có sức chứa 2 người. Khi khách (guest) gửi `JOIN_ROOM` hợp lệ, server tạo bản ghi ván đấu trong PostgreSQL trước (`ERR 500` nếu lỗi DB, giữ nguyên phòng `WAITING`), sau đó trả `OK` cho khách, gửi `ROOM_JOINED` cho host, rồi lập tức gửi `GAME_START` cho cả hai bên (chủ phòng cầm quân `RED`, dùng `turn_time` của phòng). Không thể `LEAVE_ROOM` khi đang trong ván; dùng `RESIGN`.
 
 ### 6.4 Thách đấu và Đấu với Bot (AI)
 
 | Lệnh (trường) | Dữ liệu trong `OK` | Lỗi |
 |---|---|---|
 | `CHALLENGE` (`user`, `turn_time` tuỳ chọn) | không có | 101, 301, 302, 304, 400 |
-| `ACCEPT` (`user`) | không có, rồi sự kiện `GAME_START` | 303, 400 |
+| `ACCEPT` (`user`) | không có, rồi sự kiện `GAME_START` | 303, 400, 500 |
 | `DECLINE` (`user`) | không có | 303, 400 |
-| `PLAY_BOT` (`difficulty`, `turn_time` tuỳ chọn) | không có, rồi sự kiện `GAME_START` | 101, 400 |
+| `PLAY_BOT` (`difficulty`, `turn_time` tuỳ chọn) | không có, rồi sự kiện `GAME_START` | 101, 400, 500 |
 
 - `turn_time`: thời gian tối đa cho mỗi nước đi (tính bằng giây, mặc định **30**, đặt **0** nếu không giới hạn, hoặc từ **5 đến 120** giây; ngoài khoảng này trả `ERR 101`).
 - `difficulty` (trong `PLAY_BOT`): chuỗi bắt buộc, nhận một trong 3 giá trị:
   - `"EASY"`: đối thủ là `"BOT_EASY"` (ELO đại diện: **800**).
   - `"MEDIUM"`: đối thủ là `"BOT_MEDIUM"` (ELO đại diện: **1200**).
   - `"HARD"`: đối thủ là `"BOT_HARD"` (ELO đại diện: **1600**).
-  - Khi gửi `PLAY_BOT` hợp lệ, server trả `OK` rồi lập tức gửi `GAME_START` (người chơi cầm quân `RED`, đi trước `first: true`).
+  - Với cả `ACCEPT` và `PLAY_BOT`, server `INSERT` ván mới vào PostgreSQL lấy `game_id` **trước**; nếu lỗi DB thì trả `ERR 500` và giữ nguyên trạng thái sảnh/lời mời. Khi có `game_id`, server trả `OK` rồi lập tức gửi `GAME_START` (đấu với Bot ở ván đầu người chơi cầm quân `RED`, đi trước `first: true`).
 
 Sự kiện (khi thách đấu người chơi):
 
@@ -334,12 +335,12 @@ Khi một nước đi kết thúc ván, server gửi `OK` (cho người đi) và
 
 ### 6.8 Đấu lại cùng đối thủ
 
-| Lệnh | Dữ liệu trong `OK` | Sự kiện cho đối thủ |
-|---|---|---|
-| `REMATCH` | không có | `{"type":"REMATCH_OFFERED"}` |
-| `REMATCH_DECLINE` | không có | `{"type":"REMATCH_DECLINED","user":"<tên_người_từ_chối>"}` |
+| Lệnh | Dữ liệu trong `OK` | Sự kiện cho đối thủ | Lỗi |
+|---|---|---|---|
+| `REMATCH` | không có | `{"type":"REMATCH_OFFERED"}` | 301, 400, 500 |
+| `REMATCH_DECLINE` | không có | `{"type":"REMATCH_DECLINED","user":"<tên_người_từ_chối>"}` | 400, 403 |
 
-- Khi **cả hai** cùng gửi `REMATCH`, server bắt đầu ván mới bằng `GAME_START` cho cả hai, **đổi màu quân** so với ván trước. (Nếu đối thủ ván trước là Bot, khi người chơi gửi `REMATCH`, Bot tự động đồng ý và bắt đầu ván mới ngay; nếu ván mới Bot cầm quân `RED` đi trước thì ngay sau `GAME_START` server gửi luôn `OPP_MOVE` nước đầu của Bot).
+- Khi **cả hai** cùng gửi `REMATCH`, server tạo ván mới trong DB trước (`ERR 500` nếu lỗi DB), giữ nguyên `turn_time` của ván trước và **đổi màu quân** (`RED` ↔ `YELLOW`), trả `OK` cho người gửi thứ hai rồi gửi `GAME_START` cho cả hai. (Nếu đối thủ ván trước là Bot, khi người chơi gửi `REMATCH`, Bot tự động đồng ý và bắt đầu ván mới ngay; nếu ván mới Bot cầm quân `RED` đi trước thì ngay sau `GAME_START` server gửi luôn `OPP_MOVE` nước đầu của Bot).
 - Nếu người chơi bấm `REMATCH` lặp lại lần 2 trong lúc đang chờ đối thủ phản hồi: trả `ERR 400 invalid_state`.
 - Nếu đối thủ đã rời hoặc thoát ứng dụng: `REMATCH` trả `ERR 301 player_not_found` (hoặc `ERR 400 invalid_state` nếu đối thủ đã sang phòng/trận khác).
 - **Nếu đang chờ rematch mà đối thủ ngắt kết nối, đăng xuất hoặc rời sảnh:** Server lập tức gửi sự kiện `{"type":"REMATCH_DECLINED","user":"<tên_đối_thủ>"}` cho bên đang chờ để client không bị treo màn hình chờ.
@@ -377,7 +378,7 @@ Khi tìm được đối thủ có ELO gần nhau, server gửi `GAME_START` cho
 |---|---|
 | `PING` | không có |
 
-- Client nên gửi `PING` mỗi **15 giây** khi đang đăng nhập.
+- Client gửi `PING` mỗi **15 giây ngay từ khi thiết lập kết nối TCP** (ở mọi trạng thái, kể cả `CONNECTED` tại màn hình đăng nhập/đăng ký).
 - Nếu server không nhận được **bất kỳ dữ liệu nào** từ một kết nối trong **45 giây**, server coi kết nối đã chết và xử lý như mất kết nối (xem mục 7, quy tắc 3).
 
 ---
@@ -387,17 +388,55 @@ Khi tìm được đối thủ có ELO gần nhau, server gửi `GAME_START` cho
 1. **Kiểm tra mọi nước đi:** ván không bị `PAUSED`, đúng lượt, `col` là số nguyên trong 0 đến 6, cột chưa đầy. Sai thì trả `ERR` và **không đổi trạng thái ván**.
 2. **Sau mỗi nước đi hợp lệ:** kiểm tra 4 hướng (ngang, dọc, hai đường chéo) từ quân vừa thả trên bàn cờ cố định 6×7; nếu không thắng mà bàn đầy 42 quân thì hòa.
 3. **Mất kết nối giữa ván** (đóng socket hoặc quá 45 giây không có dữ liệu): coi như người đó đầu hàng (`reason = DISCONNECT`), đối thủ nhận `GAME_OVER ... WIN`.
-4. **Đăng nhập trùng:** nếu tài khoản đang đăng nhập, `LOGIN` mới bị từ chối bằng `ERR 104`.
+4. **Đăng nhập trùng:** kiểm tra định dạng (`ERR 105`) và xác thực mật khẩu đúng trong DB (`ERR 102`) trước; nếu đúng mật khẩu mà tài khoản đang online ở socket khác thì từ chối bằng `ERR 104`.
 5. **Cập nhật ELO** khi ván kết thúc (kể cả đầu hàng, mất kết nối), rồi mới gửi `GAME_OVER`:
    - **Đấu giữa 2 người chơi (PvP):** `E = 1 / (1 + 10^((R_đối_thủ - R_mình)/400))`, `elo_delta = round(K·(S - E))`, `R' = R + elo_delta` với `S` = 1 (thắng), 0.5 (hòa), 0 (thua), `K = 32`.
    - **Đấu với Bot (`BOT_EASY` ELO 800, `BOT_MEDIUM` ELO 1200, `BOT_HARD` ELO 1600) — Cách A:** Tính `E` theo ELO của Bot và `elo_delta = max(0, round(K·(S - E)))`. Thắng Bot được cộng ELO, thua hoặc hòa không bao giờ bị trừ ELO (`elo_delta = 0`). ELO của Bot luôn cố định.
 6. **Mật khẩu và tài khoản hệ thống:** server lưu mật khẩu dạng băm (có salt) trong PostgreSQL, không lưu bản rõ. Các tài khoản Bot (`BOT_EASY`, `BOT_MEDIUM`, `BOT_HARD`) có `password_hash = NULL`, không thể đăng nhập; đồng thời chặn `REGISTER` mọi tên bắt đầu bằng `BOT_` (`ERR 103`).
-7. **Ghi log ván vào PostgreSQL (`game_id` từ DB):**
-   - Ngay khi bắt đầu ván (`GAME_START`), server `INSERT` dòng mới vào bảng `matches` (`RETURNING id`) để lấy `game_id`.
+7. **Ghi log ván vào PostgreSQL (`game_id` từ DB) và xử lý sự cố DB:**
+   - Lúc khởi động server, dọn dẹp các ván mồ côi chưa kết thúc từ lần chạy trước (`DELETE FROM matches WHERE ended_at IS NULL`).
+   - Trước khi bắt đầu ván mới, server `INSERT` dòng mới vào bảng `matches` (`RETURNING id`) để lấy `game_id`. Nếu lỗi DB, server thử `PQreset`, trả `ERR 500 server_error` cho lệnh kích hoạt và **giữ nguyên trạng thái sảnh/phòng/thách đấu**.
    - Khi ván kết thúc (`GAME_OVER`, kể cả ván đấu với Bot), trong một transaction: cập nhật kết quả vào `matches`, ghi toàn bộ danh sách nước đi vào `match_moves`, và cập nhật ELO + thống kê (`wins/losses/draws` hoặc `bot_wins/bot_losses/bot_draws`) trong `users` để phục vụ `PROFILE`, `HISTORY` và `GET_GAME`.
-   - Nếu truy vấn hoặc kết nối PostgreSQL gặp sự cố khi xử lý lệnh của client, server trả `ERR 500 server_error`, ghi log lỗi và thử kết nối lại (`PQreset`).
+   - Nếu PostgreSQL gặp sự cố ngay lúc kết thúc ván (`GAME_OVER` là sự kiện nên không trả `ERR 500`), server `ROLLBACK`, ghi log lỗi, thử `PQreset`, đặt dự phòng `elo_delta = 0` (`new_elo` giữ nguyên), và **vẫn gửi `GAME_OVER` + đưa người chơi về `IDLE`** để không bao giờ làm treo client trong ván.
 8. **Dòng hỏng:** JSON sai cú pháp hoặc thiếu `type`/`id` thì trả `ERR 107` (với `id` là `null` nếu không đọc được) và **giữ kết nối**, chỉ bỏ dòng đó.
-9. **Lưu ý cài đặt trong C:** dùng thư viện JSON nhẹ (ví dụ cJSON) và thư viện `libpq` cho PostgreSQL. Luôn kiểm tra kiểu từng trường trước khi lấy giá trị, và giải phóng đối tượng JSON sau mỗi message để tránh rò rỉ bộ nhớ.
+9. **Lưu ý cài đặt trong C:** dùng thư viện JSON nhẹ (cJSON), `libpq` cho PostgreSQL, và đồng hồ đơn điệu `CLOCK_MONOTONIC` cho mọi bộ đếm thời gian nội bộ. Luôn kiểm tra kiểu từng trường trước khi lấy giá trị, giải phóng `cJSON` / `PGresult` ở mọi nhánh thoát, và gom việc đóng socket lỗi về cuối mỗi vòng `poll()`.
+
+### 7.1 Danh mục 32 Trường hợp Biên Chuẩn (Edge Cases #01 – #32)
+
+| Mã | Nhóm | Tình huống biên | Phản hồi / Xử lý chuẩn của Server |
+|---|---|---|---|
+| **#01** | Framing | 1 dòng JSON bị cắt làm 2–3 lần `recv()` | Gom vào `recv_buf`, chỉ parse khi gặp `\n` |
+| **#02** | Framing | 1 lần `recv()` chứa 3 dòng JSON dính nhau (có cả `\r\n`) | Cắt bỏ `\r`, xử lý tuần tự đủ 3 dòng theo đúng thứ tự |
+| **#03** | Framing | Dòng dài `> 4096` byte chưa có `\n` | Trả ngay `ERR 108` (`id: null`), xả bỏ tới `\n` kế tiếp, dòng sau hoạt động bình thường |
+| **#04** | Cú pháp | JSON sai cú pháp, không phải object, hoặc thiếu/sai kiểu `"type"`, `"id"` | Trả `ERR 107` (`id: null` hoặc echo `id` nếu đọc được), giữ kết nối |
+| **#05** | Cú pháp | `"id" <= 0` hoặc `"type"` không tồn tại trong 31 lệnh | `id <= 0` trả `ERR 101`; lệnh lạ trả `ERR 100` (kiểm tra trước `ERR 400`) |
+| **#06** | Auth | `REGISTER` tên bắt đầu bằng `BOT_` (không phân biệt hoa/thường, VD `bot_1`) | Từ chối `ERR 103 username_taken` |
+| **#07** | Auth | `LOGIN` vào `BOT_EASY`, `BOT_MEDIUM`, `BOT_HARD` (`password_hash = NULL`) | Từ chối `ERR 102 bad_credentials` |
+| **#08** | Auth | `LOGIN` lại trên cùng kết nối vs `LOGIN` tài khoản đang online từ socket thứ 2 | Cùng socket trả `ERR 400`; socket thứ 2 kiểm tra mật khẩu trước (`102`), đúng mới trả `ERR 104` |
+| **#09** | Keep-alive | Im lặng `>= 45s` ở cả `CONNECTED` lẫn sau đăng nhập | Server đóng kết nối (nếu đang `IN_GAME` xử thua `DISCONNECT`); client `PING` mỗi `15s` từ lúc kết nối |
+| **#10** | Session | Gửi `LOGOUT` ở bất kỳ trạng thái đã đăng nhập nào | Dọn phòng/challenge/matchmaking/rematch/xử thua ván đang chơi, flush hết `OK` rồi mới đóng socket |
+| **#11** | Tham số | `turn_time` ngoài `{0} ∪ [5..120]` hoặc sai kiểu trong `CREATE_ROOM`/`CHALLENGE`/`PLAY_BOT` | Từ chối `ERR 101 bad_arguments` |
+| **#12** | Phòng | `JOIN_ROOM` mã không tồn tại vs phòng đã `PLAYING` (2 người); `LEAVE_ROOM` khi `IN_GAME` | Không tồn tại trả `ERR 401`; đủ 2 người trả `ERR 402`; `LEAVE_ROOM` trong ván trả `ERR 400` |
+| **#13** | Thách đấu | Tự gửi `CHALLENGE` cho chính `username` của mình | Từ chối `ERR 304 cannot_challenge_self` |
+| **#14** | Thách đấu | `CHALLENGE` người offline/không tồn tại vs người đang `IN_ROOM`/`IN_GAME`/`FIND_MATCH` | Offline/không tồn tại trả `ERR 301`; đang bận hoặc đang tìm trận trả `ERR 302` |
+| **#15** | Thách đấu | Gửi `CHALLENGE` thứ 2 khi lời mời đầu chưa trả lời, hoặc quá `30s` không phản hồi | Gửi trùng trả `ERR 400`; quá `30s` gửi `CHALLENGE_EXPIRED` cho cả 2 phía |
+| **#16** | Thách đấu | Thách đấu chéo (A đã `CHALLENGE` B, B lại gửi `CHALLENGE` A thay vì `ACCEPT`) | Hủy lời mời của A (gửi `CHALLENGE_EXPIRED` cho A) và trả `ERR 400` cho B |
+| **#17** | Chuyển trạng thái | Người chơi rời `IDLE` hoặc bắt đầu `FIND_MATCH` khi đang có challenge / rematch chờ | Hủy mọi challenge liên quan (`CHALLENGE_EXPIRED`) và hủy rematch (`REMATCH_DECLINED` nếu đối thủ đang chờ) |
+| **#18** | Matchmaking | Đang `FIND_MATCH` mà gọi lệnh sảnh khác chưa `CANCEL_MATCH` (hoặc `CANCEL_MATCH` khi không tìm) | Từ chối `ERR 400 invalid_state` |
+| **#19** | Nước đi | Thứ tự kiểm tra lỗi `MOVE` và bảo toàn trạng thái khi lỗi | `is_paused` (`400`) → sai lượt (`201`) → sai kiểu `col` (`101`) → ngoài `0..6` (`202`) → cột đầy (`203`); không đổi bàn cờ/đồng hồ/offer |
+| **#20** | Nước đi | Nước `MOVE` kết thúc ván (thắng 4 quân hoặc đầy bàn) | Gửi đúng thứ tự: `OK` cho người đi → `OPP_MOVE` cho đối thủ → `GAME_OVER` cho cả hai |
+| **#21** | Kết quả | Đầy cả 42 ô trên bàn 6×7 mà không bên nào có 4 quân liên tiếp | `GAME_OVER` với `result: "DRAW"`, `reason: "BOARD_FULL"` |
+| **#22** | Đồng hồ | Quá `turn_time` giây (`turn_time > 0`, không `PAUSED`) chưa có `MOVE` hợp lệ | Người đang giữ lượt nhận `LOSS`, đối thủ nhận `WIN`, `reason: "TIMEOUT"` |
+| **#23** | Mất mạng | Đóng socket hoặc quá `45s` im lặng khi đang `IN_GAME` | Bên rớt bị xử thua `LOSS`, đối thủ còn lại nhận `GAME_OVER` (`WIN`, `reason: "DISCONNECT"`) |
+| **#24** | Xin hòa | `DRAW_OFFER` khi đấu Bot / đang `PAUSED` / đang có offer, tự `DRAW_ACCEPT`, hoặc có `MOVE` mới | Đấu Bot/paused/trùng trả `ERR 400`; tự nhận/không có offer trả `ERR 403`; nước `MOVE` hợp lệ tự hủy offer |
+| **#25** | Tạm dừng | `PAUSE_OFFER` (với người & Bot), khóa lệnh khi `PAUSED`, tự `RESUMED` sau `60s` & bù giờ | Bot tự đồng ý `PAUSED` ngay; chặn `MOVE`/`DRAW_OFFER`/`PAUSE_OFFER` (`400`); `RESUME` hoặc hết `60s` cộng bù `now - pause_start_time` |
+| **#26** | ELO Bot | Tính ELO Cách A khi thắng / hòa / thua `BOT_EASY` (800), `BOT_MEDIUM` (1200), `BOT_HARD` (1600) | `elo_delta = max(0, round(32 * (S - E)))` (không bao giờ âm), ELO Bot cố định, cộng vào `bot_wins/losses/draws` |
+| **#27** | Rematch PvP | Cả 2 gửi `REMATCH`, gửi `REMATCH` lần 2 liên tiếp, hoặc tự `REMATCH_DECLINE` | Đủ 2 bên thì giữ `turn_time` cũ & đổi màu `RED` ↔ `YELLOW`; gửi trùng trả `ERR 400`; không có offer từ đối thủ trả `ERR 403` |
+| **#28** | Rematch Bot | `REMATCH` với Bot khi đến lượt ván mới Bot cầm `RED` (`first: false` với người) | Gửi đúng thứ tự: `OK` (`REMATCH`) → `GAME_START` (`color: "YELLOW"`, `first: false`) → `OPP_MOVE` nước đầu của Bot |
+| **#29** | Rematch hủy | Đối thủ thoát/rời `IDLE` khi mình đang chờ `REMATCH`, hoặc bấm `REMATCH` sau khi đối thủ đã thoát | Đang chờ thì nhận ngay `REMATCH_DECLINED`; bấm sau khi đối thủ offline trả `ERR 301` (sang phòng/ván khác trả `ERR 400`) |
+| **#30** | Lịch sử / Replay | `HISTORY` sai `limit` (`<1` hoặc `>30`) / sai `mode`; `GET_GAME` mã không tồn tại hoặc chưa kết thúc | Tham số sai trả `ERR 101`; `game_id` không có hoặc `ended_at IS NULL` trả `ERR 404` |
+| **#31** | Lỗi DB đầu ván | PostgreSQL lỗi khi `INSERT INTO matches` lúc `ACCEPT` / `JOIN_ROOM` / `PLAY_BOT` / `REMATCH` | Thử `PQreset`, trả `ERR 500`, giữ nguyên 100% trạng thái sảnh/phòng/thách đấu |
+| **#32** | Lỗi DB cuối ván | PostgreSQL lỗi trong transaction cập nhật kết quả lúc `GAME_OVER` | `ROLLBACK`, log lỗi, `PQreset`, đặt `elo_delta = 0`, vẫn gửi `GAME_OVER` và trả người chơi về `IDLE` |
 
 ---
 
