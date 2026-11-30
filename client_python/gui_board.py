@@ -255,6 +255,112 @@ class DrawOfferDialog(ctk.CTkToplevel):
             pass
 
 
+class RematchOfferDialog(ctk.CTkToplevel):
+    """Popup shown when receiving ``EVT_REMATCH_OFFERED`` while GameOverDialog is closed."""
+
+    def __init__(
+        self,
+        master: ctk.CTkBaseClass,
+        *,
+        opponent: str,
+        on_accept: Callable[[], None],
+        on_decline: Callable[[], None],
+        on_close: Callable[[], None],
+    ) -> None:
+        super().__init__(master)
+        self._on_accept = on_accept
+        self._on_decline = on_decline
+        self._on_close_cb = on_close
+        self._closed = False
+        self._busy = False
+
+        self.title("Lời mời đấu lại")
+        self.resizable(False, False)
+        self.transient(master.winfo_toplevel())
+        _center_toplevel(self, master, 380, 195)
+        self.protocol("WM_DELETE_WINDOW", self._on_window_close)
+
+        self.grid_columnconfigure(0, weight=1)
+        card = ctk.CTkFrame(self, corner_radius=12)
+        card.grid(row=0, column=0, padx=18, pady=18, sticky="nsew")
+        card.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            card,
+            text="Lời mời đấu lại",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="#34D399",
+        ).grid(row=0, column=0, padx=18, pady=(14, 6))
+
+        ctk.CTkLabel(
+            card,
+            text=f"{opponent} muốn đấu lại với bạn!",
+            font=ctk.CTkFont(size=13),
+            wraplength=320,
+            justify="center",
+        ).grid(row=1, column=0, padx=18, pady=(0, 14))
+
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.grid(row=2, column=0, padx=18, pady=(0, 14), sticky="ew")
+        btn_row.grid_columnconfigure((0, 1), weight=1)
+
+        self.decline_btn = ctk.CTkButton(
+            btn_row,
+            text="Từ chối",
+            fg_color="#DC2626",
+            hover_color="#B91C1C",
+            command=self._handle_decline,
+        )
+        self.decline_btn.grid(row=0, column=0, padx=(0, 6), sticky="ew")
+
+        self.accept_btn = ctk.CTkButton(
+            btn_row,
+            text="Chấp nhận đấu lại",
+            fg_color="#059669",
+            hover_color="#047857",
+            font=ctk.CTkFont(weight="bold"),
+            command=self._handle_accept,
+        )
+        self.accept_btn.grid(row=0, column=1, padx=(6, 0), sticky="ew")
+
+    def set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        if self._closed or not self.winfo_exists():
+            return
+        state = "disabled" if busy else "normal"
+        self.accept_btn.configure(state=state)
+        self.decline_btn.configure(state=state)
+
+    def _on_window_close(self) -> None:
+        """Close dialog without declining so the rematch offer remains active on BoardFrame."""
+        if self._busy:
+            return
+        self.close_safely()
+
+    def _handle_accept(self) -> None:
+        if self._busy or self._closed:
+            return
+        self.set_busy(True)
+        self._on_accept()
+
+    def _handle_decline(self) -> None:
+        if self._busy or self._closed:
+            return
+        self.set_busy(True)
+        self._on_decline()
+
+    def close_safely(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._on_close_cb()
+        try:
+            if self.winfo_exists():
+                self.destroy()
+        except Exception:
+            pass
+
+
 class GameOverDialog(ctk.CTkToplevel):
     """Modal summary shown when receiving ``EVT_GAME_OVER``."""
 
@@ -470,6 +576,7 @@ class BoardFrame(ctk.CTkFrame):
         self._anim_id: str | None = None
         self._anim_state: dict[str, Any] | None = None
         self._draw_dialog: DrawOfferDialog | None = None
+        self._rematch_dialog: RematchOfferDialog | None = None
         self._game_over_dialog: GameOverDialog | None = None
 
         self.grid_columnconfigure(0, weight=1)
@@ -703,10 +810,19 @@ class BoardFrame(ctk.CTkFrame):
         if self._draw_dialog is not None:
             self._draw_dialog.close_safely()
             self._draw_dialog = None
+        self._close_rematch_dialog()
         if self._game_over_dialog is not None:
             self._game_over_dialog.close_safely()
             self._game_over_dialog = None
         self._move_in_flight = False
+
+    def _close_rematch_dialog(self) -> None:
+        if self._rematch_dialog is not None:
+            self._rematch_dialog.close_safely()
+            self._rematch_dialog = None
+
+    def _clear_rematch_dialog(self) -> None:
+        self._rematch_dialog = None
 
     def _refresh_controls_state(self) -> None:
         is_bot = is_bot_user(self.opponent_username)
@@ -1172,6 +1288,7 @@ class BoardFrame(ctk.CTkFrame):
             or self._rematch_unavailable
             or not self.app.client.connected
         ):
+            self._close_rematch_dialog()
             return
         try:
             self.app.client.send_command(
@@ -1180,9 +1297,11 @@ class BoardFrame(ctk.CTkFrame):
                 on_err=self._on_rematch_err,
             )
         except ConnectionError as exc:
+            self._close_rematch_dialog()
             self._set_notice(f"Lỗi yêu cầu đấu lại: {exc}", color="#F87171")
 
     def _on_rematch_ok(self, _msg: dict[str, Any]) -> None:
+        self._close_rematch_dialog()
         if not self.game_over:
             return
         self._rematch_offered_by_me = True
@@ -1200,6 +1319,7 @@ class BoardFrame(ctk.CTkFrame):
             )
 
     def _on_rematch_err(self, msg: dict[str, Any]) -> None:
+        self._close_rematch_dialog()
         code = msg.get("code")
         err_text = format_error_message(code, msg.get("reason"))
         if code in (ERR_PLAYER_NOT_FOUND, ERR_INVALID_STATE):
@@ -1215,6 +1335,47 @@ class BoardFrame(ctk.CTkFrame):
                     btn_enabled=False,
                 )
         self._set_notice(err_text, color="#F87171")
+
+    def decline_rematch(self) -> None:
+        """Send ``CMD_REMATCH_DECLINE`` to reject an incoming rematch offer."""
+        if (
+            not self.game_over
+            or self._rematch_unavailable
+            or not self.app.client.connected
+        ):
+            self._close_rematch_dialog()
+            return
+        try:
+            self.app.client.send_command(
+                CMD_REMATCH_DECLINE,
+                on_ok=self._on_rematch_decline_ok,
+                on_err=self._on_rematch_decline_err,
+            )
+        except ConnectionError as exc:
+            self._close_rematch_dialog()
+            self._set_notice(f"Lỗi từ chối đấu lại: {exc}", color="#F87171")
+
+    def _finalize_rematch_decline(self, status_text: str, *, color: str) -> None:
+        self._close_rematch_dialog()
+        self._rematch_unavailable = True
+        self._rematch_offered_by_opp = False
+        self._rematch_offered_by_me = False
+        self._refresh_controls_state()
+        if self._game_over_dialog is not None:
+            self._game_over_dialog.update_rematch_ui(
+                status_text,
+                status_color=color,
+                btn_text="Đấu lại",
+                btn_enabled=False,
+            )
+        self._set_notice(status_text, color=color)
+
+    def _on_rematch_decline_ok(self, _msg: dict[str, Any]) -> None:
+        self._finalize_rematch_decline("Đã từ chối lời mời đấu lại.", color="#93C5FD")
+
+    def _on_rematch_decline_err(self, msg: dict[str, Any]) -> None:
+        err_text = format_error_message(msg.get("code"), msg.get("reason"))
+        self._finalize_rematch_decline(err_text, color="#F87171")
 
     def request_replay(self) -> None:
         """Open ReplayFrame for the finished game."""
@@ -1274,17 +1435,31 @@ class BoardFrame(ctk.CTkFrame):
         status_text = f"{self.opponent_username} muốn đấu lại với bạn!"
         self._set_notice(status_text, color="#34D399")
         self._refresh_controls_state()
-        if self._game_over_dialog is not None:
+        if (
+            self._game_over_dialog is not None
+            and not self._game_over_dialog._closed
+            and self._game_over_dialog.winfo_exists()
+        ):
             self._game_over_dialog.update_rematch_ui(
                 status_text,
                 status_color="#34D399",
                 btn_text="Chấp nhận đấu lại",
                 btn_enabled=True,
             )
+            return
+        self._close_rematch_dialog()
+        self._rematch_dialog = RematchOfferDialog(
+            self,
+            opponent=self.opponent_username,
+            on_accept=self.request_rematch,
+            on_decline=self.decline_rematch,
+            on_close=self._clear_rematch_dialog,
+        )
 
     def _handle_rematch_declined(self, msg: dict[str, Any]) -> None:
         if not self.game_over:
             return
+        self._close_rematch_dialog()
         user = str(msg.get("user") or self.opponent_username)
         self._rematch_unavailable = True
         self._rematch_offered_by_me = False

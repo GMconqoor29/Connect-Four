@@ -26,6 +26,14 @@ from protocol_const import (
     DEFAULT_ELO,
     DEFAULT_HOST,
     DEFAULT_PORT,
+    EVT_CHALLENGED,
+    EVT_CHALLENGE_DECLINED,
+    EVT_CHALLENGE_EXPIRED,
+    EVT_GAME_START,
+    EVT_REMATCH_DECLINED,
+    EVT_REMATCH_OFFERED,
+    EVT_ROOM_JOINED,
+    EVT_ROOM_LEFT,
     EVT_STATUS_CHANGE,
     format_error_message,
 )
@@ -123,11 +131,16 @@ class ConnectFourApp(ctk.CTk):
 
     def on_game_start(self, msg: dict[str, Any]) -> None:
         """Switch to BoardFrame and initialize board state from GAME_START."""
+        replay_frame = self.frames.get("replay")
+        if isinstance(replay_frame, ReplayFrame):
+            replay_frame.cleanup()
+
         self.last_game_start = dict(msg)
         opponent = str(msg.get("opponent", "Đối thủ"))
         opp_elo: int | None = None
         lobby_frame = self.frames.get("lobby")
         if isinstance(lobby_frame, LobbyFrame):
+            lobby_frame.sync_state_for_game_start()
             opp_info = lobby_frame.players_data.get(opponent)
             if isinstance(opp_info, dict) and isinstance(opp_info.get("elo"), int):
                 opp_elo = int(opp_info["elo"])
@@ -251,6 +264,60 @@ class ConnectFourApp(ctk.CTk):
         auth_frame.reset_state("Đã đăng xuất.", is_error=False)
         self.show_frame("auth")
 
+    def _route_server_event(self, msg: dict[str, Any]) -> None:
+        """Dispatch server push events to the appropriate active and background frames."""
+        evt = msg.get("type")
+        board_frame = self.frames.get("board")
+        lobby_frame = self.frames.get("lobby")
+        replay_frame = self.frames.get("replay")
+
+        if self._active_frame_name == "replay":
+            if evt == EVT_GAME_START:
+                self.on_game_start(msg)
+                return
+            if evt in (EVT_REMATCH_OFFERED, EVT_REMATCH_DECLINED):
+                if (
+                    isinstance(replay_frame, ReplayFrame)
+                    and replay_frame._return_to == "board"
+                    and isinstance(board_frame, BoardFrame)
+                    and board_frame.game_over
+                ):
+                    board_frame.on_server_event(msg)
+                return
+            if evt in (
+                EVT_STATUS_CHANGE,
+                EVT_CHALLENGED,
+                EVT_CHALLENGE_EXPIRED,
+                EVT_CHALLENGE_DECLINED,
+                EVT_ROOM_JOINED,
+                EVT_ROOM_LEFT,
+            ):
+                if isinstance(lobby_frame, LobbyFrame):
+                    lobby_frame.on_server_event(msg)
+            return
+
+        if self._active_frame_name == "board":
+            if evt == EVT_GAME_START:
+                self.on_game_start(msg)
+                return
+            if isinstance(board_frame, BoardFrame):
+                board_frame.on_server_event(msg)
+            if isinstance(lobby_frame, LobbyFrame):
+                if evt == EVT_STATUS_CHANGE:
+                    lobby_frame.on_server_event(msg)
+                elif (
+                    isinstance(board_frame, BoardFrame)
+                    and board_frame.game_over
+                    and evt in (EVT_CHALLENGED, EVT_CHALLENGE_EXPIRED, EVT_CHALLENGE_DECLINED)
+                ):
+                    lobby_frame.on_server_event(msg)
+            return
+
+        active_frame = self.frames.get(self._active_frame_name)
+        handler = getattr(active_frame, "on_server_event", None)
+        if callable(handler):
+            handler(msg)
+
     def _poll_queue(self) -> None:
         while not self.client.recv_queue.empty():
             msg = self.client.recv_queue.get_nowait()
@@ -261,14 +328,7 @@ class ConnectFourApp(ctk.CTk):
             if self.client.dispatch(msg, default_on_err=self._show_error):
                 continue
 
-            active_frame = self.frames.get(self._active_frame_name)
-            handler = getattr(active_frame, "on_server_event", None)
-            if callable(handler):
-                handler(msg)
-            if self._active_frame_name == "board" and msg.get("type") == EVT_STATUS_CHANGE:
-                lobby_frame = self.frames.get("lobby")
-                if isinstance(lobby_frame, LobbyFrame):
-                    lobby_frame.on_server_event(msg)
+            self._route_server_event(msg)
 
         if self.winfo_exists():
             self._poll_after_id = self.after(self.POLL_INTERVAL_MS, self._poll_queue)
