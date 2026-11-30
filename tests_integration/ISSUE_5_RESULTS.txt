@@ -1,0 +1,79 @@
+KẾT QUẢ KIỂM THỬ ISSUE GITHUB — CONNECT FOUR
+Ngày kiểm tra: 30/11/2026 (Asia/Saigon)
+
+Nguồn và phiên bản
+- GitHub có 0 issue đang mở và 1 issue đã đóng trên danh sách công khai được kiểm tra.
+- Issue #5: mất REMATCH_OFFERED / CHALLENGED khi đang xem ReplayFrame.
+  https://github.com/GMconqoor29/Connect-Four/issues/5
+- Bản sửa: PR #6, commit main aba5b2f, đã cập nhật về máy bằng fast-forward.
+  https://github.com/GMconqoor29/Connect-Four/pull/6
+- Bản đối chứng trước sửa: ab0063e, chỉ trích xuất code vào build/issue-audit/baseline.
+- Code và báo cáo phần B cục bộ được giữ nguyên.
+
+Phương pháp
+- Chạy widget Tk/CustomTkinter thật với root ẩn; kiểm tra trạng thái và nút của dialog.
+- Hai NetworkClient kết nối TCP localhost đến MockServer riêng cho từng test.
+- Tạo ván bằng CHALLENGE/ACCEPT, đi một nước rồi RESIGN để có GET_GAME/replay thực.
+- Dùng chính hàng đợi, callback và vòng poll của ứng dụng, không thay thế logic định tuyến.
+- Không kiểm tra ngoại hình bằng screenshot hoặc thao tác chuột thủ công.
+- Các test client này dùng mock server Python, không chứng minh tích hợp server C/PostgreSQL.
+
+Kết quả chính cho issue #5
+                                                  Trước sửa      Bản mới
+01. Nhận rematch trong replay, về bàn vẫn giữ lời mời    FAIL          PASS
+02. Chấp nhận popup trong replay, đổi màu, dừng autoplay FAIL          PASS
+03. Từ chối popup rematch trong replay                  FAIL          PASS
+04. Gửi rematch trước, vào replay, nhận GAME_START       FAIL          PASS
+05. Nhận REMATCH_DECLINED khi đang replay               FAIL          PASS
+06. Đóng dialog kết quả, xem bàn vẫn nhận popup rematch FAIL          PASS
+07. Dialog kết quả đang mở vẫn cập nhật lời mời         PASS          PASS
+08. Nhận/chấp nhận thách đấu mới trong replay           FAIL          PASS
+09. Nhận/từ chối thách đấu tại bàn đã kết thúc           FAIL          PASS
+10. Challenge hết hạn khi replay thì popup đóng         FAIL          PASS
+11. Đang chờ rematch, đối thủ vào phòng: nhận hủy        FAIL          PASS
+12. Replay từ lịch sử nhận challenge và GAME_START      FAIL          PASS
+
+Tổng cho issue #5: bản cũ 1/12 PASS; bản mới 12/12 PASS.
+
+Lỗi bổ sung được xác nhận bằng test 13
+- Test: test_13_offer_sender_leaves_idle_invalidates_both_rematch_states.
+- Kết quả trên bản mới: FAIL.
+- Đây là ca mở rộng theo protocol_ndjson.md mục quy tắc REMATCH và edge case #17.
+- Bước tái hiện:
+  1. Kết thúc trận giữa hieu (P1) và hao (P2).
+  2. P1 mở replay; P2 gửi REMATCH. P1 nhận được lời mời.
+  3. P2 gửi CREATE_ROOM, rời IDLE sang IN_ROOM.
+- Mong đợi: trạng thái rematch_available của cả hai bị hủy.
+- Thực tế: state của hao bị xóa, nhưng state của hieu vẫn còn:
+    MockRematchState(last_opponent='hao', last_color='RED',
+                     last_turn_time=0, available=True, offered=False)
+- Vị trí: client_python/mock_server.py, invalidate_rematch_locked(), dòng 580–594.
+- Nguyên nhân: chỉ xóa trạng thái người còn lại khi peer_state.offered là True.
+  Trong ca này người còn lại là bên nhận lời mời nên offered=False; state không bị xóa.
+- Popup của người nhận còn lưu lời mời đã mất hiệu lực.
+- Test 13 của bản cũ dừng ở lỗi định tuyến trước đó; không dùng kết quả ấy để suy ra
+  rằng lỗi bổ sung vừa mới phát sinh trong PR #6.
+
+Tổng bộ Python mở rộng: 13 tests, 12 PASS, 1 FAIL, 0 ERROR.
+Exit code 1 là do test 13 phát hiện lỗi còn tồn tại, không phải lỗi môi trường test.
+
+Kiểm thử C hiện có
+- make check-protocol: PASS.
+- test_elo: PASS.
+- test_engine: PASS.
+- test_framing_and_lobby: PASS.
+- test_protocol: PASS.
+- make: PASS.
+
+Chạy lại từ thư mục Connect-Four trên Windows
+  .venv\Scripts\python.exe tests_integration\test_github_issue_5.py
+
+File kiểm chứng
+- tests_integration/test_github_issue_5.py: test có thể chạy lại.
+- build/issue-audit/issue-5-current.json và issue-5-current.log: kết quả bản mới.
+- build/issue-audit/issue-5-baseline.json và issue-5-baseline.log: kết quả bản cũ.
+- build/issue-audit/issue-5.html: nội dung issue đọc từ GitHub.
+- build/issue-audit/github-issues-closed.html: danh sách issue đóng, totalCount=1.
+
+Phạm vi thay đổi của lần kiểm tra này: cập nhật main và bổ sung test/báo cáo kiểm thử.
+Không sửa thêm mã sản phẩm, không commit/push và không đăng bình luận lên GitHub.

@@ -1,0 +1,74 @@
+CONNECT FOUR / PHASE 2 / B - NGUYEN DUC HOANG
+2026-11-29T20:58:23+07:00
+
+1. HEADER CONTRACTS, UNIT TESTS, SERVER BUILD
+All C header contracts (v2.1) syntax check passed (HAVE_LIBPQ=1).
+=== Running build/test_elo ===
+ELO: equal ratings, upset, conservation, protected Bot ratings PASS
+=== Running build/test_engine ===
+Engine: horizontal, vertical, both diagonals, full column, draw, SYNC orientation PASS
+=== Running build/test_framing_and_lobby ===
+PASS: test_framing_and_lobby (Edge cases #01-#18 verified on loopback TCP)
+=== Running build/test_protocol ===
+PASS: test_protocol (Protocol v2.1)
+All unit tests passed.
+make: Nothing to be done for 'all'.
+
+2. REAL POSTGRESQL: TABLES + BOT SEEDS
+               List of tables
+ Schema |    Name     | Type  |    Owner
+--------+-------------+-------+-------------
+ public | match_moves | table | ndhoang2005
+ public | matches     | table | ndhoang2005
+ public | users       | table | ndhoang2005
+(3 rows)
+ id |  username  | elo  | is_bot
+----+------------+------+--------
+  1 | BOT_EASY   |  800 | t
+  2 | BOT_MEDIUM | 1200 | t
+  3 | BOT_HARD   | 1600 | t
+(3 rows)
+                                                             version
+---------------------------------------------------------------------------------------------------------------------------------
+ PostgreSQL 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0, 64-bit
+(1 row)
+BEGIN
+INSERT 0 2
+INSERT 0 1
+INSERT 0 1
+ demo_game_id |       red       |     yellow      | move_no | col
+--------------+-----------------+-----------------+---------+-----
+            3 | phase2_demo_red | phase2_demo_yel |       1 |   3
+(1 row)
+
+ROLLBACK
+Demo inserts rolled back; seeded Bot accounts remain.
+
+3. C ENGINE + ELO (real implementation)
+
+C ENGINE DEMO: columns 0, 6, 1, 6, 2, 5, 3
+Move 1: RED col=0 row=0
+Move 2: YELLOW col=6 row=0
+Move 3: RED col=1 row=0
+Move 4: YELLOW col=6 row=1
+Move 5: RED col=2 row=0
+Move 6: YELLOW col=5 row=0
+Move 7: RED col=3 row=0
+  .......
+  .......
+  .......
+  .......
+  ......Y
+  RRRR.YY
+  0123456
+WINNER: RED (CONNECT4)
+PvP ELO 1200 vs 1200: RED +16 => 1216, YELLOW -16 => 1184
+Human loses to HARD Bot (1600): delta=0
+
+4. TCP / NDJSON PING (existing A server)
+Scope: network prototype only; database/auth and match handlers in lobby.c are stubs.
+SEND {"type": "PING", "id": 1}
+RECV {"type":"OK","id":1,"cmd":"PING"}
+
+ALL PHASE 2 DEMO CHECKS PASSED
+Not yet implemented: real database.c integration, match.c, ai_bot.c, full GUI gameplay.

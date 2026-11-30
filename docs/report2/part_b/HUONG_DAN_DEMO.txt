@@ -1,0 +1,53 @@
+PHASE 2 — PHẦN B — NGUYỄN ĐỨC HOÀNG
+
+1. MỞ DEMO TRÊN WINDOWS
+Nhấp đúp Demo-Phase2-B.cmd trong thư mục Connect-Four, hoặc chạy:
+  .\Demo-Phase2-B.cmd
+
+Script tự bật PostgreSQL trong Ubuntu, build code C, chạy test,
+truy vấn 3 bảng/3 Bot, chạy minh họa engine/ELO và PING TCP.
+Cuối cùng giữ cửa sổ để đọc kết quả. Nhấn phím bất kỳ để đóng.
+
+2. CHẠY TRONG UBUNTU
+  cd "/mnt/c/Users/Admin/Desktop/2026.1/Network Programming/Connect-Four"
+  python3 scripts/demo_phase2_b.py
+Nếu PostgreSQL chưa bật:
+  sudo service postgresql start
+
+3. KỊCH BẢN NÓI KHOẢNG 2 PHÚT
+0–25 giây: “Em đã tạo đủ 5 hợp đồng header cho Database, Engine,
+ELO, Bot và Match. make check-protocol và toàn bộ unit test hiện có
+đều vượt qua. Engine và ELO đã có code thực thi.”
+
+25–60 giây: “Đây là PostgreSQL thật, có bảng users, matches,
+match_moves. Ba Bot có ELO cố định 800, 1200, 1600. Khóa ngoại
+liên kết người chơi với trận; khóa ghép match_id, move_no giữ thứ
+tự replay. Ví dụ INSERT được ROLLBACK sau khi demo.”
+
+60–95 giây: “Code C đánh chuỗi cột 0,6,1,6,2,5,3. Quân Đỏ có
+4 quân liên tiếp ở đáy, thắng sau 7 nước. Hai bên cùng 1200 thì
+Đỏ cộng 16, Vàng trừ 16. Thua Bot HARD không bị trừ ELO.”
+
+95–120 giây: “Server C của phần A trả PING qua TCP thật. Trong
+thiết kế, cần tạo trận DB thành công trước OK và GAME_START.
+Giai đoạn tiếp theo sẽ triển khai database.c, match.c, ai_bot.c
+và ghép GUI của phần C. Prototype hiện chưa có trận online đầy đủ.”
+
+4. TÀI LIỆU BÀN GIAO
+- Group11.docx: giữ nội dung cũ và bổ sung phần B cuối tài liệu.
+- Phase2_B_Report.docx: riêng phần B, thuận tiện đọc và ghép.
+- diagrams/: ERD, 3 sequence, hình engine/ELO, kết quả psql.
+- diagrams/*.mmd: mã Mermaid gốc, giữ đầy đủ đặc tả.
+- diagrams/*.svg và *.png: hình tóm tắt để chèn báo cáo/slide.
+- evidence/demo_transcript.txt: kết quả chạy demo thực tế.
+- evidence/postgresql.txt: kết quả truy vấn PostgreSQL thật.
+- Slide 10–14 có trong bản trình bày Spaces được liên kết ở chat.
+
+5. TRẠNG THÁI VÀ GIỚI HẠN
+Đã làm: 5 header, schema PostgreSQL thật, engine C, ELO C, test,
+ERD và sequence, nội dung báo cáo, 5 slide, script demo lặp lại.
+Thiết kế: transaction kết thúc ván, Match lifecycle, Bot Alpha-Beta.
+Chưa triển khai: database.c, match.c, ai_bot.c, GUI đầy đủ.
+PostgreSQL được demo độc lập; server hiện dùng DB/auth stub trong lobby.c.
+Phiên bản cài trên máy: PostgreSQL 18.6 (tài liệu gốc minh họa 16).
+Không yêu cầu đổi mật khẩu Ubuntu hay PostgreSQL; demo DB dùng peer local.

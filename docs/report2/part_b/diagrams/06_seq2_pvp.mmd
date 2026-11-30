@@ -1,0 +1,34 @@
+sequenceDiagram
+    autonumber
+    participant C1 as "Client 1 (hieu - RED)"
+    participant S as "C Server (lobby + match)"
+    participant DB as "PostgreSQL"
+    participant C2 as "Client 2 (hao - YELLOW)"
+
+    C1->>S: {"type":"CHALLENGE","id":4,"user":"hao","turn_time":30}
+    S-->>C1: {"type":"OK","id":4,"cmd":"CHALLENGE"}
+    S-->>C2: {"type":"CHALLENGED","from":"hieu"}
+
+    C2->>S: {"type":"ACCEPT","id":2,"user":"hieu"}
+    S->>DB: INSERT INTO matches (red_id, yellow_id, turn_time, false) RETURNING id
+    DB-->>S: game_id = 7
+    S-->>C2: {"type":"OK","id":2,"cmd":"ACCEPT"}
+    Note over S: lobby_on_match_started -> both IN_GAME + broadcast STATUS_CHANGE
+    S-->>C1: {"type":"GAME_START","game_id":7,"opponent":"hao","color":"RED","first":true,"turn_time":30}
+    S-->>C2: {"type":"GAME_START","game_id":7,"opponent":"hieu","color":"YELLOW","first":false,"turn_time":30}
+
+    C1->>S: {"type":"MOVE","id":5,"col":3}
+    Note over S: Check not paused, RED turn, int col, 0..6, not full -> drop (col=3,row=0)
+    S-->>C1: {"type":"OK","id":5,"cmd":"MOVE","col":3,"row":0}
+    S-->>C2: {"type":"OPP_MOVE","col":3,"row":0}
+
+    Note over C1,C2: ... Luân phiên thả quân cho đến nước thắng của C1 ...
+
+    C1->>S: {"type":"MOVE","id":11,"col":3}
+    S-->>C1: {"type":"OK","id":11,"cmd":"MOVE","col":3,"row":3}
+    S-->>C2: {"type":"OPP_MOVE","col":3,"row":3}
+    S->>DB: BEGIN -> UPDATE matches -> INSERT match_moves -> UPDATE users ELO -> COMMIT
+    DB-->>S: COMMIT OK
+    Note over S: lobby_on_match_ended -> both IDLE + save ProtocolRematchState
+    S-->>C1: {"type":"GAME_OVER","game_id":7,"result":"WIN","reason":"CONNECT4","elo_delta":16,"new_elo":1216}
+    S-->>C2: {"type":"GAME_OVER","game_id":7,"result":"LOSS","reason":"CONNECT4","elo_delta":-16,"new_elo":1184}

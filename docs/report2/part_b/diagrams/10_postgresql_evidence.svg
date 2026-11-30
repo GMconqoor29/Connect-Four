@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="850" viewBox="0 0 1600 850">
+<rect width="100%" height="100%" fill="white"/>
+<text x="55" y="63.9" font-family="Arial, sans-serif" font-size="34" font-weight="700" fill="#172554">PostgreSQL thật — kết quả truy vấn psql</text>
+<text x="65" y="130" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve">               List of tables</text>
+<text x="65" y="161" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve"> Schema |    Name     | Type  |    Owner    </text>
+<text x="65" y="192" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve">--------+-------------+-------+-------------</text>
+<text x="65" y="223" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve"> public | match_moves | table | ndhoang2005</text>
+<text x="65" y="254" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve"> public | matches     | table | ndhoang2005</text>
+<text x="65" y="285" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve"> public | users       | table | ndhoang2005</text>
+<text x="65" y="316" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve">(3 rows)</text>
+<text x="65" y="347" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve"></text>
+<text x="65" y="378" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve"></text>
+<text x="65" y="409" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve"> id |  username  | elo  | is_bot </text>
+<text x="65" y="440" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve">----+------------+------+--------</text>
+<text x="65" y="471" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve">  1 | BOT_EASY   |  800 | t</text>
+<text x="65" y="502" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve">  2 | BOT_MEDIUM | 1200 | t</text>
+<text x="65" y="533" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve">  3 | BOT_HARD   | 1600 | t</text>
+<text x="65" y="564" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve">(3 rows)</text>
+<text x="65" y="595" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve"></text>
+<text x="65" y="626" font-family="Consolas, monospace" font-size="24" fill="#172554" xml:space="preserve"></text>
+<text x="65" y="766.25" font-family="Arial, sans-serif" font-size="25" font-weight="700" fill="#172554">Ubuntu WSL · PostgreSQL 18.6 · role: ndhoang2005 · database: connect_four</text>
+<text x="65" y="814.55" font-family="Arial, sans-serif" font-size="23" font-weight="400" fill="#172554">Minh chứng dàn trang từ output psql; toàn bộ log nằm trong evidence/postgresql.txt.</text>
+</svg>

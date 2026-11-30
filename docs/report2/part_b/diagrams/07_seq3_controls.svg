@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1440" viewBox="0 0 1600 1440">
+<rect width="100%" height="100%" fill="white"/>
+<text x="55" y="63.9" font-family="Arial, sans-serif" font-size="34" font-weight="700" fill="#172554">Sequence 3 — Pause, đầu hàng và đấu lại</text>
+<text x="70.0" y="132.95" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#172554">Client Đỏ</text>
+<line x1="170.0" y1="158" x2="170.0" y2="1410" stroke="#cbd5e1" stroke-width="2"/>
+<text x="490.0" y="132.95" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#172554">Server C</text>
+<line x1="590.0" y1="158" x2="590.0" y2="1410" stroke="#cbd5e1" stroke-width="2"/>
+<text x="910.0" y="132.95" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#172554">PostgreSQL</text>
+<line x1="1010.0" y1="158" x2="1010.0" y2="1410" stroke="#cbd5e1" stroke-width="2"/>
+<text x="1330.0" y="132.95" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#172554">Client Vàng</text>
+<line x1="1430.0" y1="158" x2="1430.0" y2="1410" stroke="#cbd5e1" stroke-width="2"/>
+<line x1="170.0" y1="230" x2="590.0" y2="230" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="590.0,230 577.3937405670625,236.08951747755722 577.3937405670625,223.91048252244278" fill="#1d4ed8"/>
+<text x="188.0" y="214.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">1. PAUSE_OFFER</text>
+<line x1="590.0" y1="312" x2="1430.0" y2="312" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="1430.0,312 1417.3937405670624,318.08951747755725 1417.3937405670624,305.91048252244275" fill="#1d4ed8"/>
+<text x="608.0" y="296.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">2. PAUSE_OFFERED</text>
+<line x1="1430.0" y1="394" x2="590.0" y2="394" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="590.0,394 602.6062594329375,387.91048252244275 602.6062594329375,400.08951747755725" fill="#1d4ed8"/>
+<text x="608.0" y="378.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">3. PAUSE_ACCEPT</text>
+<line x1="590.0" y1="476" x2="170.0" y2="476" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="170.0,476 182.60625943293746,469.91048252244275 182.60625943293746,482.08951747755725" fill="#1d4ed8"/>
+<text x="188.0" y="460.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">4. PAUSED (gửi cả hai)</text>
+<line x1="170.0" y1="558" x2="590.0" y2="558" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="590.0,558 577.3937405670625,564.0895174775573 577.3937405670625,551.9104825224427" fill="#1d4ed8"/>
+<text x="188.0" y="542.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">5. RESUME</text>
+<rect x="602.0" y="600" width="450" height="53" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+<text x="615.0" y="628.55" font-family="Arial, sans-serif" font-size="23" font-weight="400" fill="#172554">6. Bù turn_start_time</text>
+<line x1="590.0" y1="722" x2="1430.0" y2="722" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="1430.0,722 1417.3937405670624,728.0895174775573 1417.3937405670624,715.9104825224427" fill="#1d4ed8"/>
+<text x="608.0" y="706.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">7. RESUMED (gửi cả hai)</text>
+<line x1="1430.0" y1="804" x2="590.0" y2="804" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="590.0,804 602.6062594329375,797.9104825224427 602.6062594329375,810.0895174775573" fill="#1d4ed8"/>
+<text x="608.0" y="788.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">8. RESIGN</text>
+<line x1="590.0" y1="886" x2="1010.0" y2="886" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="1010.0,886 997.3937405670625,892.0895174775573 997.3937405670625,879.9104825224427" fill="#1d4ed8"/>
+<text x="608.0" y="870.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">9. Transaction: RESIGN + ELO</text>
+<line x1="590.0" y1="968" x2="170.0" y2="968" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="170.0,968 182.60625943293746,961.9104825224427 182.60625943293746,974.0895174775573" fill="#1d4ed8"/>
+<text x="188.0" y="952.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">10. GAME_OVER (gửi cả hai)</text>
+<line x1="170.0" y1="1050" x2="590.0" y2="1050" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="590.0,1050 577.3937405670625,1056.0895174775571 577.3937405670625,1043.9104825224429" fill="#1d4ed8"/>
+<text x="188.0" y="1034.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">11. REMATCH</text>
+<line x1="590.0" y1="1132" x2="1430.0" y2="1132" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="1430.0,1132 1417.3937405670624,1138.0895174775571 1417.3937405670624,1125.9104825224429" fill="#1d4ed8"/>
+<text x="608.0" y="1116.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">12. REMATCH_OFFERED</text>
+<line x1="1430.0" y1="1214" x2="590.0" y2="1214" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="590.0,1214 602.6062594329375,1207.9104825224429 602.6062594329375,1220.0895174775571" fill="#1d4ed8"/>
+<text x="608.0" y="1198.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">13. REMATCH</text>
+<line x1="590.0" y1="1296" x2="1010.0" y2="1296" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="1010.0,1296 997.3937405670625,1302.0895174775571 997.3937405670625,1289.9104825224429" fill="#1d4ed8"/>
+<text x="608.0" y="1280.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">14. INSERT trận mới, đổi RED/YELLOW</text>
+<line x1="590.0" y1="1378" x2="170.0" y2="1378" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="170.0,1378 182.60625943293746,1371.9104825224429 182.60625943293746,1384.0895174775571" fill="#1d4ed8"/>
+<text x="188.0" y="1362.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">15. GAME_START (gửi cả hai)</text>
+</svg>

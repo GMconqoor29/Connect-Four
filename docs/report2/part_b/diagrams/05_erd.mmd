@@ -1,0 +1,39 @@
+erDiagram
+    USERS ||--o{ MATCHES : "red_id"
+    USERS ||--o{ MATCHES : "yellow_id"
+    MATCHES ||--o{ MATCH_MOVES : "match_id (ON DELETE CASCADE)"
+
+    USERS {
+        serial id PK
+        varchar_16 username UK "3..16 [A-Za-z0-9_], BOT_* seeded"
+        text password_hash "SHA-512 $6$salt$hash (NULL for Bots)"
+        integer elo "Default 1200 (800/1200/1600 for Bots)"
+        integer wins "PvP wins"
+        integer losses "PvP losses"
+        integer draws "PvP draws"
+        integer bot_wins "vs Bot wins"
+        integer bot_losses "vs Bot losses"
+        integer bot_draws "vs Bot draws"
+        boolean is_bot "FALSE for humans, TRUE for Bots"
+        timestamptz created_at
+    }
+
+    MATCHES {
+        serial id PK "Authoritative game_id"
+        integer red_id FK
+        integer yellow_id FK
+        integer turn_time "0 or 5..120s"
+        boolean is_bot_match
+        varchar_6 winner "RED, YELLOW, DRAW"
+        varchar_12 reason "CONNECT4, BOARD_FULL, RESIGN, DRAW_AGREED, DISCONNECT, TIMEOUT"
+        integer red_elo_delta
+        integer yellow_elo_delta
+        timestamptz started_at
+        timestamptz ended_at "NULL while playing; indexed with red_id & yellow_id"
+    }
+
+    MATCH_MOVES {
+        integer match_id PK,FK
+        smallint move_no PK "1..42"
+        smallint col "0..6"
+    }
