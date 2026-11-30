@@ -1,0 +1,26 @@
+sequenceDiagram
+    autonumber
+    participant C1 as "Human Player"
+    participant S as "C Server (match.c + ai_bot.c)"
+    participant DB as "PostgreSQL"
+
+    C1->>S: {"type":"PLAY_BOT","id":10,"difficulty":"HARD","turn_time":30}
+    S->>DB: INSERT INTO matches (red=C1, yellow=BOT_HARD, is_bot_match=true) RETURNING id=12
+    S-->>C1: {"type":"OK","id":10,"cmd":"PLAY_BOT"}
+    S-->>C1: {"type":"GAME_START","game_id":12,"opponent":"BOT_HARD","color":"RED","first":true,"turn_time":30}
+
+    C1->>S: {"type":"MOVE","id":11,"col":3}
+    S-->>C1: {"type":"OK","id":11,"cmd":"MOVE","col":3,"row":0}
+    Note over S: bot_choose_move(HARD) -> Alpha-Beta Iterative Deepening <= 150ms -> col=3, row=1
+    S-->>C1: {"type":"OPP_MOVE","col":3,"row":1}
+
+    Note over C1,S: ... Giả sử người chơi thua BOT_HARD -> Option A: elo_delta = max(0, raw) = 0 ...
+    S->>DB: Save match + moves + increment bot_losses (elo unchanged)
+    S-->>C1: {"type":"GAME_OVER","game_id":12,"result":"LOSS","reason":"CONNECT4","elo_delta":0,"new_elo":1200}
+
+    C1->>S: {"type":"REMATCH","id":19}
+    S->>DB: INSERT INTO matches (red=BOT_HARD, yellow=C1, is_bot_match=true) RETURNING id=13
+    S-->>C1: {"type":"OK","id":19,"cmd":"REMATCH"}
+    S-->>C1: {"type":"GAME_START","game_id":13,"opponent":"BOT_HARD","color":"YELLOW","first":false,"turn_time":30}
+    Note over S: Bot holds RED (moves first) -> immediately compute & send opening move!
+    S-->>C1: {"type":"OPP_MOVE","col":3,"row":0}

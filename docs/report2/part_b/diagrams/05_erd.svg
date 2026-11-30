@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="880" viewBox="0 0 1600 880">
+<rect width="100%" height="100%" fill="white"/>
+<text x="55" y="63.9" font-family="Arial, sans-serif" font-size="34" font-weight="700" fill="#172554">PostgreSQL ERD — schema.sql</text>
+<rect x="50" y="150" width="465" height="535" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+<text x="68" y="198.65" font-family="Arial, sans-serif" font-size="29" font-weight="700" fill="#172554">users</text>
+<text x="68" y="247.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">id SERIAL PK</text>
+<text x="68" y="300.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">username VARCHAR(16) UNIQUE</text>
+<text x="68" y="353.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">password_hash TEXT (Bot: NULL)</text>
+<text x="68" y="406.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">elo INTEGER DEFAULT 1200</text>
+<text x="68" y="459.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">wins / losses / draws INTEGER</text>
+<text x="68" y="512.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">bot_wins / bot_losses / bot_draws</text>
+<text x="68" y="565.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">is_bot BOOLEAN</text>
+<text x="68" y="618.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">created_at TIMESTAMPTZ</text>
+<rect x="565" y="150" width="465" height="535" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+<text x="583" y="198.65" font-family="Arial, sans-serif" font-size="29" font-weight="700" fill="#172554">matches</text>
+<text x="583" y="247.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">id SERIAL PK</text>
+<text x="583" y="300.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">red_id INTEGER FK → users.id</text>
+<text x="583" y="353.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">yellow_id INTEGER FK → users.id</text>
+<text x="583" y="406.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">turn_time INTEGER DEFAULT 30</text>
+<text x="583" y="459.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">is_bot_match BOOLEAN</text>
+<text x="583" y="512.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">winner / reason CHECK</text>
+<text x="583" y="565.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">red_elo_delta / yellow_elo_delta</text>
+<text x="583" y="618.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">started_at / ended_at TIMESTAMPTZ</text>
+<rect x="1080" y="150" width="465" height="535" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+<text x="1098" y="198.65" font-family="Arial, sans-serif" font-size="29" font-weight="700" fill="#172554">match_moves</text>
+<text x="1098" y="247.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">match_id INTEGER PK, FK</text>
+<text x="1098" y="300.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">move_no SMALLINT PK (1…42)</text>
+<text x="1098" y="353.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">col SMALLINT CHECK (0…6)</text>
+<text x="1098" y="406.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">FK → matches.id</text>
+<text x="1098" y="459.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">ON DELETE CASCADE</text>
+<line x1="515" y1="240" x2="565" y2="240" stroke="#64748b" stroke-width="2"/>
+<polygon points="565,240 552.3937405670625,246.08951747755722 552.3937405670625,233.91048252244278" fill="#64748b"/>
+<line x1="1030" y1="240" x2="1080" y2="240" stroke="#64748b" stroke-width="2"/>
+<polygon points="1080,240 1067.3937405670624,246.08951747755722 1067.3937405670624,233.91048252244278" fill="#64748b"/>
+<text x="55" y="771.25" font-family="Arial, sans-serif" font-size="25" font-weight="400" fill="#172554">users 1 → N matches qua red_id và yellow_id</text>
+<text x="55" y="821.25" font-family="Arial, sans-serif" font-size="25" font-weight="400" fill="#172554">matches 1 → N match_moves · khóa ghép (match_id, move_no)</text>
+</svg>

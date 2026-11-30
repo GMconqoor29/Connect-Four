@@ -1,0 +1,36 @@
+sequenceDiagram
+    autonumber
+    participant C1 as "Client 1 (RED)"
+    participant S as "C Server (match.c)"
+    participant DB as "PostgreSQL"
+    participant C2 as "Client 2 (YELLOW)"
+
+    C1->>S: {"type":"PAUSE_OFFER","id":20}
+    S-->>C1: {"type":"OK","id":20,"cmd":"PAUSE_OFFER"}
+    S-->>C2: {"type":"PAUSE_OFFERED"}
+    C2->>S: {"type":"PAUSE_ACCEPT","id":15}
+    S-->>C2: {"type":"OK","id":15,"cmd":"PAUSE_ACCEPT"}
+    Note over S: is_paused = true, pause_start_time = t0 (freeze turn clock, max 60s)
+    S-->>C1: {"type":"PAUSED"}
+    S-->>C2: {"type":"PAUSED"}
+
+    C1->>S: {"type":"RESUME","id":21}
+    Note over S: is_paused = false, turn_start_time += (now - t0)
+    S-->>C1: {"type":"OK","id":21,"cmd":"RESUME"}
+    S-->>C1: {"type":"RESUMED"}
+    S-->>C2: {"type":"RESUMED"}
+
+    C2->>S: {"type":"RESIGN","id":16}
+    S-->>C2: {"type":"OK","id":16,"cmd":"RESIGN"}
+    S->>DB: Transaction save RESIGN + ELO
+    S-->>C1: {"type":"GAME_OVER","game_id":7,"result":"WIN","reason":"RESIGN","elo_delta":16,"new_elo":1216}
+    S-->>C2: {"type":"GAME_OVER","game_id":7,"result":"LOSS","reason":"RESIGN","elo_delta":-16,"new_elo":1184}
+
+    C1->>S: {"type":"REMATCH","id":22}
+    S-->>C1: {"type":"OK","id":22,"cmd":"REMATCH"}
+    S-->>C2: {"type":"REMATCH_OFFERED"}
+    C2->>S: {"type":"REMATCH","id":17}
+    S->>DB: INSERT INTO matches (red=C2, yellow=C1, same turn_time) RETURNING id=8
+    S-->>C2: {"type":"OK","id":17,"cmd":"REMATCH"}
+    S-->>C1: {"type":"GAME_START","game_id":8,"opponent":"hao","color":"YELLOW","first":false,"turn_time":30}
+    S-->>C2: {"type":"GAME_START","game_id":8,"opponent":"hieu","color":"RED","first":true,"turn_time":30}

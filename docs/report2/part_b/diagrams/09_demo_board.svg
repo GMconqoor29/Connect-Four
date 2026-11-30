@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1000" viewBox="0 0 1400 1000">
+<rect width="100%" height="100%" fill="white"/>
+<text x="55" y="63.9" font-family="Arial, sans-serif" font-size="34" font-weight="700" fill="#172554">Demo chạy thật — Engine C và ELO</text>
+<text x="65" y="124.65" font-family="Arial, sans-serif" font-size="29" font-weight="400" fill="#172554">Chuỗi cột: 0 → 6 → 1 → 6 → 2 → 5 → 3</text>
+<circle cx="135" cy="245" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="235" cy="245" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="335" cy="245" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="435" cy="245" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="535" cy="245" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="635" cy="245" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="735" cy="245" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="135" cy="345" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="235" cy="345" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="335" cy="345" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="435" cy="345" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="535" cy="345" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="635" cy="345" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="735" cy="345" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="135" cy="445" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="235" cy="445" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="335" cy="445" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="435" cy="445" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="535" cy="445" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="635" cy="445" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="735" cy="445" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="135" cy="545" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="235" cy="545" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="335" cy="545" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="435" cy="545" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="535" cy="545" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="635" cy="545" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="735" cy="545" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="135" cy="645" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="235" cy="645" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="335" cy="645" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="435" cy="645" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="535" cy="645" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="635" cy="645" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="735" cy="645" r="40" fill="#facc15" stroke="#94a3b8"/>
+<circle cx="135" cy="745" r="40" fill="#ef4444" stroke="#94a3b8"/>
+<circle cx="235" cy="745" r="40" fill="#ef4444" stroke="#94a3b8"/>
+<circle cx="335" cy="745" r="40" fill="#ef4444" stroke="#94a3b8"/>
+<circle cx="435" cy="745" r="40" fill="#ef4444" stroke="#94a3b8"/>
+<circle cx="535" cy="745" r="40" fill="#e2e8f0" stroke="#94a3b8"/>
+<circle cx="635" cy="745" r="40" fill="#facc15" stroke="#94a3b8"/>
+<circle cx="735" cy="745" r="40" fill="#facc15" stroke="#94a3b8"/>
+<text x="875" y="268.15" font-family="Arial, sans-serif" font-size="39" font-weight="700" fill="#b91c1c">ĐỎ THẮNG</text>
+<text x="875" y="338.8" font-family="Arial, sans-serif" font-size="28" font-weight="400" fill="#172554">CONNECT4 sau 7 nước</text>
+<text x="875" y="404.8" font-family="Arial, sans-serif" font-size="28" font-weight="400" fill="#172554">Đỏ: 1200 + 16 = 1216</text>
+<text x="875" y="470.8" font-family="Arial, sans-serif" font-size="28" font-weight="400" fill="#172554">Vàng: 1200 − 16 = 1184</text>
+<text x="875" y="536.8" font-family="Arial, sans-serif" font-size="28" font-weight="400" fill="#172554">Thua Bot HARD: Δ = 0</text>
+<text x="65" y="901.25" font-family="Arial, sans-serif" font-size="25" font-weight="400" fill="#172554">Hình được vẽ từ bàn cờ trong log thực thi C; chưa phải GUI của thành viên C.</text>
+</svg>

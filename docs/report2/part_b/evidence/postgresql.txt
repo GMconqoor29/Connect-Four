@@ -1,0 +1,33 @@
+               List of tables
+ Schema |    Name     | Type  |    Owner
+--------+-------------+-------+-------------
+ public | match_moves | table | ndhoang2005
+ public | matches     | table | ndhoang2005
+ public | users       | table | ndhoang2005
+(3 rows)
+
+
+ id |  username  | elo  | is_bot
+----+------------+------+--------
+  1 | BOT_EASY   |  800 | t
+  2 | BOT_MEDIUM | 1200 | t
+  3 | BOT_HARD   | 1600 | t
+(3 rows)
+
+
+                                                             version
+---------------------------------------------------------------------------------------------------------------------------------
+ PostgreSQL 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0, 64-bit
+(1 row)
+
+
+BEGIN
+INSERT 0 2
+INSERT 0 1
+INSERT 0 1
+ demo_game_id |       red       |     yellow      | move_no | col
+--------------+-----------------+-----------------+---------+-----
+            3 | phase2_demo_red | phase2_demo_yel |       1 |   3
+(1 row)
+
+ROLLBACK

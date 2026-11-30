@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1194" viewBox="0 0 1600 1194">
+<rect width="100%" height="100%" fill="white"/>
+<text x="55" y="63.9" font-family="Arial, sans-serif" font-size="34" font-weight="700" fill="#172554">Sequence 4 — Bot và bảo vệ ELO</text>
+<text x="70.0" y="132.95" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#172554">Người chơi</text>
+<line x1="170.0" y1="158" x2="170.0" y2="1164" stroke="#cbd5e1" stroke-width="2"/>
+<text x="700.0" y="132.95" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#172554">Server C</text>
+<line x1="800.0" y1="158" x2="800.0" y2="1164" stroke="#cbd5e1" stroke-width="2"/>
+<text x="1330.0" y="132.95" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#172554">PostgreSQL</text>
+<line x1="1430.0" y1="158" x2="1430.0" y2="1164" stroke="#cbd5e1" stroke-width="2"/>
+<line x1="170.0" y1="230" x2="800.0" y2="230" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="800.0,230 787.3937405670625,236.08951747755722 787.3937405670625,223.91048252244278" fill="#1d4ed8"/>
+<text x="188.0" y="214.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">1. PLAY_BOT HARD</text>
+<line x1="800.0" y1="312" x2="1430.0" y2="312" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="1430.0,312 1417.3937405670624,318.08951747755725 1417.3937405670624,305.91048252244275" fill="#1d4ed8"/>
+<text x="818.0" y="296.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">2. INSERT matches (is_bot_match=true)</text>
+<line x1="1430.0" y1="394" x2="800.0" y2="394" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="800.0,394 812.6062594329375,387.91048252244275 812.6062594329375,400.08951747755725" fill="#1d4ed8"/>
+<text x="818.0" y="378.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">3. game_id</text>
+<line x1="800.0" y1="476" x2="170.0" y2="476" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="170.0,476 182.60625943293746,469.91048252244275 182.60625943293746,482.08951747755725" fill="#1d4ed8"/>
+<text x="188.0" y="460.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">4. OK → GAME_START (human RED)</text>
+<line x1="170.0" y1="558" x2="800.0" y2="558" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="800.0,558 787.3937405670625,564.0895174775573 787.3937405670625,551.9104825224427" fill="#1d4ed8"/>
+<text x="188.0" y="542.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">5. MOVE col</text>
+<line x1="800.0" y1="640" x2="170.0" y2="640" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="170.0,640 182.60625943293746,633.9104825224427 182.60625943293746,646.0895174775573" fill="#1d4ed8"/>
+<text x="188.0" y="624.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">6. OK MOVE → OPP_MOVE</text>
+<rect x="812.0" y="682" width="450" height="53" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+<text x="825.0" y="710.55" font-family="Arial, sans-serif" font-size="23" font-weight="400" fill="#172554">7. Alpha-Beta: thiết kế ≤150 ms</text>
+<line x1="800.0" y1="804" x2="1430.0" y2="804" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="1430.0,804 1417.3937405670624,810.0895174775573 1417.3937405670624,797.9104825224427" fill="#1d4ed8"/>
+<text x="818.0" y="788.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">8. Kết thúc: lưu trận + moves + ELO</text>
+<line x1="800.0" y1="886" x2="170.0" y2="886" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="170.0,886 182.60625943293746,879.9104825224427 182.60625943293746,892.0895174775573" fill="#1d4ed8"/>
+<text x="188.0" y="870.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">9. GAME_OVER LOSS, elo_delta=0</text>
+<line x1="170.0" y1="968" x2="800.0" y2="968" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="800.0,968 787.3937405670625,974.0895174775573 787.3937405670625,961.9104825224427" fill="#1d4ed8"/>
+<text x="188.0" y="952.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">10. REMATCH</text>
+<line x1="800.0" y1="1050" x2="1430.0" y2="1050" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="1430.0,1050 1417.3937405670624,1056.0895174775571 1417.3937405670624,1043.9104825224429" fill="#1d4ed8"/>
+<text x="818.0" y="1034.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">11. INSERT trận mới, Bot RED</text>
+<line x1="800.0" y1="1132" x2="170.0" y2="1132" stroke="#1d4ed8" stroke-width="2"/>
+<polygon points="170.0,1132 182.60625943293746,1125.9104825224429 182.60625943293746,1138.0895174775571" fill="#1d4ed8"/>
+<text x="188.0" y="1116.4" font-family="Arial, sans-serif" font-size="24" font-weight="400" fill="#172554">12. OK → GAME_START → OPP_MOVE</text>
+</svg>
