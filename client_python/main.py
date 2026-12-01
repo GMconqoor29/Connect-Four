@@ -225,6 +225,8 @@ class ConnectFourApp(ctk.CTk):
 
     def logout(self) -> None:
         """Send LOGOUT to server and return cleanly to AuthFrame."""
+        if self._voluntary_logout:
+            return
         if not self.client.connected:
             self._finish_logout()
             return
@@ -255,6 +257,7 @@ class ConnectFourApp(ctk.CTk):
         self._cleanup_all_frames()
 
         self.client.close(expected=True)
+        self.client.clear_queue()
         self.current_user = None
         self.current_elo = DEFAULT_ELO
         self.last_game_start = None
@@ -325,10 +328,12 @@ class ConnectFourApp(ctk.CTk):
                 self._on_disconnected(msg)
                 continue
 
-            if self.client.dispatch(msg, default_on_err=self._show_error):
+            default_err = None if self._voluntary_logout else self._show_error
+            if self.client.dispatch(msg, default_on_err=default_err):
                 continue
 
-            self._route_server_event(msg)
+            if not self._voluntary_logout:
+                self._route_server_event(msg)
 
         if self.winfo_exists():
             self._poll_after_id = self.after(self.POLL_INTERVAL_MS, self._poll_queue)

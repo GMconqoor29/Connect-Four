@@ -31,3 +31,8 @@ venv/
 *.swo
 *~
 .DS_Store
+
+# Local client tests & reports
+client_python/tests/
+report/
+

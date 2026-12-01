@@ -45,6 +45,7 @@ class NetworkClient:
         self.recv_queue: queue.Queue[dict[str, Any]] = queue.Queue()
         self.send_lock = threading.Lock()
         self.pending: dict[int, tuple[ResponseCallback | None, ResponseCallback | None]] = {}
+        self._received_reply_ids: set[int] = set()
 
         self._pending_lock = threading.Lock()
         self._state_lock = threading.Lock()
@@ -93,6 +94,9 @@ class NetworkClient:
 
         sock = socket.create_connection((self.host, self.port), timeout=timeout)
         sock.settimeout(None)
+
+        with self._pending_lock:
+            self._received_reply_ids.clear()
 
         with self._state_lock:
             self._socket = sock
@@ -176,6 +180,7 @@ class NetworkClient:
         if isinstance(request_id, int) and not isinstance(request_id, bool):
             with self._pending_lock:
                 on_ok, on_err = self.pending.pop(request_id, (None, None))
+                self._received_reply_ids.discard(request_id)
 
         if msg_type == MSG_TYPE_OK:
             if on_ok is not None:
@@ -199,6 +204,17 @@ class NetworkClient:
                 thread.join(timeout=1.0)
         self._reader_thread = None
         self._ping_thread = None
+
+    def clear_queue(self) -> None:
+        """Discard queued messages and pending callbacks after a voluntary close."""
+        with self._pending_lock:
+            self.pending.clear()
+            self._received_reply_ids.clear()
+        while True:
+            try:
+                self.recv_queue.get_nowait()
+            except queue.Empty:
+                break
 
     def _ping_loop(self) -> None:
         while not self._stop_event.wait(self.ping_interval):
@@ -230,6 +246,15 @@ class NetworkClient:
                     parsed = json.loads(stripped.decode("utf-8"))
                     if not isinstance(parsed, dict) or not isinstance(parsed.get("type"), str):
                         raise ValueError("Thông điệp từ máy chủ không đúng định dạng JSON object.")
+                    msg_type = parsed.get("type")
+                    request_id = parsed.get("id")
+                    if (
+                        msg_type in (MSG_TYPE_OK, MSG_TYPE_ERR)
+                        and isinstance(request_id, int)
+                        and not isinstance(request_id, bool)
+                    ):
+                        with self._pending_lock:
+                            self._received_reply_ids.add(request_id)
                     self.recv_queue.put(parsed)
                 if len(buffer) >= MAX_LINE_BYTES:
                     raise ValueError("Thông điệp chưa kết thúc dòng vượt quá 4096 byte.")
@@ -263,24 +288,33 @@ class NetworkClient:
         if already_notified:
             return
 
+        err_reason = reason or "disconnected"
+        synthetic_errors: list[dict[str, Any]] = []
         with self._pending_lock:
             pending_items = list(self.pending.items())
+            received_ids = set(self._received_reply_ids)
             self.pending.clear()
+            self._received_reply_ids.clear()
 
-        err_reason = reason or "disconnected"
-        for cmd_id, (on_ok, on_err) in pending_items:
-            if on_ok is not None or on_err is not None:
-                # Re-register only if caller inspects via dispatch; instead let dispatch resolve
-                with self._pending_lock:
+            for cmd_id, (on_ok, on_err) in pending_items:
+                if on_ok is None and on_err is None:
+                    continue
+                if cmd_id in received_ids:
+                    # Keep callback so dispatch() can process the already-queued OK/ERR reply.
                     self.pending[cmd_id] = (on_ok, on_err)
-                self.recv_queue.put(
-                    {
-                        "type": MSG_TYPE_ERR,
-                        "id": cmd_id,
-                        "code": ERR_SERVER_ERROR,
-                        "reason": err_reason,
-                    }
-                )
+                elif not expected:
+                    self.pending[cmd_id] = (on_ok, on_err)
+                    synthetic_errors.append(
+                        {
+                            "type": MSG_TYPE_ERR,
+                            "id": cmd_id,
+                            "code": ERR_SERVER_ERROR,
+                            "reason": err_reason,
+                        }
+                    )
+
+        for err_msg in synthetic_errors:
+            self.recv_queue.put(err_msg)
 
         self.recv_queue.put(
             {
