@@ -12,7 +12,6 @@ from protocol_const import (
     DEFAULT_ELO,
     DEFAULT_HOST,
     DEFAULT_PORT,
-    PROTOCOL_VERSION,
     format_error_message,
     validate_auth_input,
 )
@@ -23,18 +22,26 @@ class AuthFrame(ctk.CTkFrame):
 
     MODE_LOGIN = "Đăng nhập"
     MODE_REGISTER = "Đăng ký"
+    SHOW_SERVER_FIELDS = False
 
     def __init__(
         self,
         master: ctk.CTkBaseClass,
         app: Any,
         on_login_success: Callable[[str, int, str, int], None],
+        *,
+        show_server_fields: bool | None = None,
     ) -> None:
         super().__init__(master, fg_color="transparent")
         self.app = app
         self.on_login_success = on_login_success
         self._busy = False
         self._mode = self.MODE_LOGIN
+        self._show_server_fields = (
+            self.SHOW_SERVER_FIELDS if show_server_fields is None else bool(show_server_fields)
+        )
+        self.host_entry: ctk.CTkEntry | None = None
+        self.port_entry: ctk.CTkEntry | None = None
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -52,29 +59,22 @@ class AuthFrame(ctk.CTkFrame):
             text="Connect Four Online",
             font=ctk.CTkFont(size=24, weight="bold"),
         )
-        title.grid(row=0, column=0, columnspan=2, padx=28, pady=(24, 2))
+        title.grid(row=0, column=0, columnspan=2, padx=28, pady=(24, 18))
 
-        subtitle = ctk.CTkLabel(
-            self._card,
-            text=f"Nhóm 11 — NDJSON v{PROTOCOL_VERSION} Client",
-            font=ctk.CTkFont(size=12),
-            text_color=("gray45", "gray65"),
-        )
-        subtitle.grid(row=1, column=0, columnspan=2, padx=28, pady=(0, 16))
+        if self._show_server_fields:
+            # Server host & port
+            host_label = ctk.CTkLabel(self._card, text="Máy chủ (Host)", anchor="w")
+            host_label.grid(row=2, column=0, padx=(28, 8), pady=(0, 4), sticky="ew")
+            port_label = ctk.CTkLabel(self._card, text="Cổng (Port)", anchor="w")
+            port_label.grid(row=2, column=1, padx=(8, 28), pady=(0, 4), sticky="ew")
 
-        # Server host & port
-        host_label = ctk.CTkLabel(self._card, text="Máy chủ (Host)", anchor="w")
-        host_label.grid(row=2, column=0, padx=(28, 8), pady=(0, 4), sticky="ew")
-        port_label = ctk.CTkLabel(self._card, text="Cổng (Port)", anchor="w")
-        port_label.grid(row=2, column=1, padx=(8, 28), pady=(0, 4), sticky="ew")
+            self.host_entry = ctk.CTkEntry(self._card, placeholder_text=DEFAULT_HOST)
+            self.host_entry.insert(0, DEFAULT_HOST)
+            self.host_entry.grid(row=3, column=0, padx=(28, 8), pady=(0, 14), sticky="ew")
 
-        self.host_entry = ctk.CTkEntry(self._card, placeholder_text=DEFAULT_HOST)
-        self.host_entry.insert(0, DEFAULT_HOST)
-        self.host_entry.grid(row=3, column=0, padx=(28, 8), pady=(0, 14), sticky="ew")
-
-        self.port_entry = ctk.CTkEntry(self._card, placeholder_text=str(DEFAULT_PORT), width=110)
-        self.port_entry.insert(0, str(DEFAULT_PORT))
-        self.port_entry.grid(row=3, column=1, padx=(8, 28), pady=(0, 14), sticky="ew")
+            self.port_entry = ctk.CTkEntry(self._card, placeholder_text=str(DEFAULT_PORT), width=110)
+            self.port_entry.insert(0, str(DEFAULT_PORT))
+            self.port_entry.grid(row=3, column=1, padx=(8, 28), pady=(0, 14), sticky="ew")
 
         # Mode switch
         self.mode_switch = ctk.CTkSegmentedButton(
@@ -178,19 +178,25 @@ class AuthFrame(ctk.CTkFrame):
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
         state = "disabled" if busy else "normal"
-        for widget in (
-            self.host_entry,
-            self.port_entry,
+        widgets: list[Any] = [
             self.mode_switch,
             self.user_entry,
             self.pass_entry,
             self.confirm_entry,
             self.show_pass_cb,
             self.submit_btn,
-        ):
+        ]
+        if self.host_entry is not None:
+            widgets.append(self.host_entry)
+        if self.port_entry is not None:
+            widgets.append(self.port_entry)
+        for widget in widgets:
             widget.configure(state=state)
 
     def _parse_server_address(self) -> tuple[str, int] | None:
+        if not self._show_server_fields:
+            return DEFAULT_HOST, DEFAULT_PORT
+        assert self.host_entry is not None and self.port_entry is not None
         host = self.host_entry.get().strip()
         port_raw = self.port_entry.get().strip()
         if not host:
