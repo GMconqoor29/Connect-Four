@@ -3,8 +3,8 @@
 Ứng dụng game đối kháng theo lượt **Connect Four Online** (bàn cờ cố định 6 hàng × 7 cột) sử dụng giao thức tầng ứng dụng **NDJSON v2.1** trên nền **TCP**.
 
 ## Thành viên Nhóm 11
-- **A - Trần Trung Hiếu (20235934):** Network, `poll()`, Session, Lobby (`main.c`, `network.[hc]`, `lobby.[hc]`)
-- **B - Nguyễn Đức Hoàng (20235938):** Game Engine, Match Lifecycle, ELO, Bot AI, PostgreSQL Database (`game_engine.[hc]`, `match.[hc]`, `elo.[hc]`, `ai_bot.[hc]`, `database.[hc]`)
+- **A - Trần Trung Hiếu (20235934):** Network, `poll()`, Session, Lobby (`server_c/src/`, `server_c/include/`: `main.c`, `network.[hc]`, `lobby.[hc]`)
+- **B - Nguyễn Đức Hoàng (20235938):** Game Engine, Match Lifecycle, ELO, Bot AI, PostgreSQL Database (`server_c/src/`, `server_c/include/`: `game_engine.[hc]`, `match.[hc]`, `elo.[hc]`, `ai_bot.[hc]`, `database.[hc]`)
 - **C - Phạm Song Hào (20235930):** Client GUI (CustomTkinter), Network Thread, Mock Server & Replay (`client_python/`)
 
 ---
@@ -14,7 +14,16 @@
 - [`docs/report2/REPORT_2_PLAN.md`](docs/report2/REPORT_2_PLAN.md): Kế hoạch chuẩn bị **Báo cáo Tiến độ Lần 2 (Full System Design)**, bộ sơ đồ I/O, State Machine, ERD, đủ 5 Sequence Diagrams, đặc tả Wireframe 4 màn hình UI và dàn ý 18 slides.
 - [`protocol_ndjson.md`](protocol_ndjson.md): Đặc tả giao thức tầng ứng dụng NDJSON v2.1 (Bản chuẩn Tiếng Việt, kèm danh mục 32 trường hợp biên `#01`–`#32`).
 - [`protocol_ndjson_en.md`](protocol_ndjson_en.md): Đặc tả giao thức tầng ứng dụng NDJSON v2.1 (Tiếng Anh).
-- [`server_c/protocol.h`](server_c/protocol.h): Header C v2.1 định nghĩa hằng số, mã lỗi, enum, struct và các hàm kiểm tra giao thức dùng chung.
+- [`server_c/include/protocol.h`](server_c/include/protocol.h): Header C v2.1 định nghĩa hằng số, mã lỗi, enum, struct và các hàm kiểm tra giao thức dùng chung.
+- [`docs/General Requirement.txt`](docs/General%20Requirement.txt): Yêu cầu đề bài gốc.
+
+## Cấu trúc thư mục
+- `server_c/`: Mã nguồn C Server (`src/`, `include/`, `tests/`, `demos/`, `Makefile`).
+- `client_python/`: Ứng dụng Client GUI bằng CustomTkinter và `mock_server.py`.
+- `database/`: Lược đồ PostgreSQL (`schema.sql`) và cấu hình mẫu (`db_config.env.example`).
+- `tests_integration/`: Kiểm thử tích hợp Client/Server.
+- `docs/`: Tài liệu đề bài, báo cáo (`reports/`), thiết kế & sơ đồ (`report2/`).
+- `scripts/`: Các script hỗ trợ demo và tạo báo cáo.
 
 ---
 
@@ -37,7 +46,7 @@ sudo pacman -S --needed base-devel pkgconf postgresql postgresql-libs cjson pyth
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install customtkinter
+pip install -r client_python/requirements.txt
 ```
 
 ### 2. Khởi tạo cơ sở dữ liệu PostgreSQL
@@ -63,7 +72,13 @@ make
 ./connect4_server
 ```
 
-### 4. Test nhanh Server bằng `nc`
+### 4. Chạy Client GUI (Python)
+```bash
+source .venv/bin/activate
+python3 client_python/main.py
+```
+
+### 5. Test nhanh Server bằng `nc`
 ```bash
 nc localhost 5000
 {"type":"REGISTER","id":1,"user":"hieu","pass":"123456"}

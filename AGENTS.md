@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This repository contains the plan and protocol for a two-part Connect Four application. `server_c/` holds the C server, shared `protocol.h`, and Makefile; server modules are assigned by the plan to members A and B. `database/` contains the PostgreSQL schema and a safe configuration example. The planned Python GUI, networking client, mock server, and replay modules belong in `client_python/` (member C); that directory is not yet present. `PLAN.md` describes architecture and ownership. `protocol_ndjson.md` is the authoritative wire specification; the English document is its translation.
+This repository contains a two-part Connect Four application. `server_c/` holds the C server (`src/` for `.c` sources, `include/` for `.h` headers including shared `protocol.h`, `tests/` for unit tests, and `Makefile`); server modules are assigned by the plan to members A and B. `database/` contains the PostgreSQL schema and a safe configuration example. `client_python/` holds the Python GUI, networking client, mock server, and replay modules (member C). `docs/` contains requirements, reports, and diagrams, while `scripts/` holds demo and report-generation scripts. `PLAN.md` describes architecture and ownership. `protocol_ndjson.md` is the authoritative wire specification; the English document is its translation.
 
 ## Build, Test, and Development Commands
 
@@ -11,9 +11,9 @@ Run server commands from `server_c/` on Ubuntu/Debian with GCC and PostgreSQL de
 - `make check-protocol` checks `protocol.h` syntax.
 - `make` builds `connect4_server` once server source files are added.
 - `make clean` removes generated build files.
-- `make test` is declared as a target, but no test implementation is currently included.
+- `make test` runs header syntax checks and unit tests in `server_c/tests/`.
 
-See `README.md` for PostgreSQL setup and a sample manual session using `nc localhost 5000`. Install the client dependency with `pip3 install customtkinter` when the client is available.
+See `README.md` for PostgreSQL setup, running the Python client, and a sample manual session using `nc localhost 5000`. Install the client dependency with `pip install -r client_python/requirements.txt`.
 
 ## Coding Style & Naming Conventions
 
