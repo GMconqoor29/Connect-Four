@@ -8,7 +8,7 @@ import subprocess
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'docs/report2/part_b/evidence'
+OUT = ROOT / 'docs/report2/evidence'
 OUT.mkdir(parents=True, exist_ok=True)
 transcript = []
 

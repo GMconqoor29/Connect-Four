@@ -3,7 +3,7 @@
  * @brief Unit tests for protocol.h (v2.1) helpers, state matrix, and edge-case validators.
  */
 
-#include "../protocol.h"
+#include "protocol.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

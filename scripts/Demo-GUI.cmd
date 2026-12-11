@@ -1,6 +1,6 @@
 @echo off
 title Connect Four - GUI Demo - Mock Server
-pushd "%~dp0"
+pushd "%~dp0.."
 if not exist ".venv\Scripts\python.exe" goto missing
 .venv\Scripts\python.exe scripts\demo_gui.py
 popd

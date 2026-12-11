@@ -95,15 +95,14 @@ Connect-Four/
 │
 ├── server_c/
 │   ├── Makefile                   # (A+B) Hỗ trợ pkg-config đa nền tảng + check-protocol + make test
-│   ├── protocol.h                 # (Cả nhóm) Header chuẩn v2.1 (~1010 dòng hằng số & inline helpers)
-│   ├── main.c                     # (A) Entry point, nạp env, init, vòng lặp poll & thu dọn closing fds
-│   ├── network.h / network.c      # (A) Listen/accept, pollfds, recv framing, send_buf & deferred close
-│   ├── lobby.h / lobby.c          # (A) ClientSession, parse guard, auth, challenges, rooms, matchmaking
-│   ├── database.h / database.c    # (B) libpq, PQreset, cleanup orphan matches, crypt_r SHA-512, CRUD & tx
-│   ├── game_engine.h / .c         # (B) Logic bàn cờ 6x7 thuần túy, kiểm tra thắng/hòa, chuỗi SYNC
-│   ├── elo.h / elo.c              # (B) Tính điểm ELO PvP và Bot (Cách A)
-│   ├── ai_bot.h / ai_bot.c        # (B, có thể A hỗ trợ ở M5) AI 3 mức EASY, MEDIUM, HARD (<= 150-200ms)
-│   ├── match.h / match.c          # (B) Quản lý ván đấu, DB-first start, MOVE, Controls, Timer, Rematch
+│   ├── include/                   # Toàn bộ file header (.h) dùng chung & hợp đồng A <-> B
+│   │   ├── protocol.h             # (Cả nhóm) Header chuẩn v2.1 (~1010 dòng hằng số & inline helpers)
+│   │   ├── network.h / lobby.h    # (A) Header Network, Session & Lobby
+│   │   └── database.h / game_engine.h / elo.h / ai_bot.h / match.h  # (B) Header DB, Engine, ELO, Bot, Match
+│   ├── src/                       # Toàn bộ file cài đặt (.c)
+│   │   ├── main.c / network.c / lobby.c                 # (A) Entry point, poll(), framing, session & lobby
+│   │   └── database.c / game_engine.c / elo.c / ai_bot.c / match.c  # (B) DB, Engine, ELO, Bot, Match
+│   ├── demos/                     # Demo C độc lập
 │   └── tests/                     # (A+B) Unit test C (test_protocol.c, test_engine.c, test_elo.c, ...)
 │
 ├── client_python/                 # (C) Toàn bộ phía Client
@@ -423,7 +422,7 @@ Phụ trách: Toàn bộ thư mục `client_python/`.
 - Kiểm thử thực tế 2–3 máy qua mạng LAN.
 
 ### Giai đoạn M7 — Báo cáo Kỹ thuật, Slide Bảo vệ & Video Demo
-- Cập nhật `README.md`, hoàn thiện báo cáo `Group11.docx` và slide thuyết trình (kiến trúc `poll()` đơn luồng, NDJSON framing, DB-first transaction, Minimax Alpha-Beta, các giới hạn thiết kế chủ đích).
+- Cập nhật `README.md`, hoàn thiện báo cáo `docs/reports/Group11.docx` và slide thuyết trình (kiến trúc `poll()` đơn luồng, NDJSON framing, DB-first transaction, Minimax Alpha-Beta, các giới hạn thiết kế chủ đích).
 - Quay video demo dự phòng và chuẩn bị kịch bản demo trực tiếp.
 
 ---
@@ -442,7 +441,7 @@ Phụ trách: Toàn bộ thư mục `client_python/`.
 
 ## 8. Đối chiếu Tiêu chí Chấm điểm, Definition of Done & Ghi chú Báo cáo
 
-### 8.1 Đối chiếu Yêu cầu Đề bài (`General Requirement.txt`)
+### 8.1 Đối chiếu Yêu cầu Đề bài (`docs/General Requirement.txt`)
 
 | Hạng mục chấm điểm | Thang điểm | Giải pháp kỹ thuật của Nhóm 11 | Mốc hoàn thành | Phụ trách |
 |---|---:|---|:-:|---|
@@ -478,5 +477,5 @@ Một module hoặc tính năng chỉ được tính là **Hoàn thành** khi th
 - **Bảo mật tầng giao vận:** Giao thức NDJSON v2.1 chạy trực tiếp trên TCP thuần phục vụ mục tiêu môn học Lập trình mạng (dễ quan sát gói tin qua `nc` / Wireshark); mật khẩu lưu trữ trên server luôn được băm SHA-512 có salt ngẫu nhiên (`crypt_r`), và trong môi trường thực tế có thể bọc TLS 1.3 qua `stunnel`/OpenSSL mà không cần đổi tầng ứng dụng.
 - **Quản lý phiên theo kết nối:** Phiên đăng nhập gắn trực tiếp với kết nối TCP (mất mạng quá 45s hoặc đóng ứng dụng giữa ván xử thua `DISCONNECT` ngay lập tức để trận đấu tốc độ cao 30s/nước không bị treo chờ đối thủ).
 
-> 📌 **Tài liệu chuẩn bị Báo cáo Tiến độ Lần 2 (Full System Design):** Xem kế hoạch riêng, bộ sơ đồ ERD / State Machine / 5 Sequence Diagrams, thiết kế Wireframe 4 màn hình và dàn ý 18 slides tại [`REPORT_2_PLAN.md`](REPORT_2_PLAN.md).
+> 📌 **Tài liệu chuẩn bị Báo cáo Tiến độ Lần 2 (Full System Design):** Xem kế hoạch riêng, bộ sơ đồ ERD / State Machine / 5 Sequence Diagrams, thiết kế Wireframe 4 màn hình và dàn ý 18 slides tại [`docs/report2/REPORT_2_PLAN.md`](docs/report2/REPORT_2_PLAN.md).
 

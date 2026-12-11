@@ -3,12 +3,12 @@
  * @brief Loopback integration tests for network.c + lobby.c (Edge Cases #01-#18).
  */
 
-#include "../protocol.h"
-#include "../network.h"
-#include "../lobby.h"
+#include "protocol.h"
+#include "network.h"
+#include "lobby.h"
 
-#if defined(__has_include) && __has_include("../match.h")
-#include "../match.h"
+#if defined(__has_include) && __has_include("match.h")
+#include "match.h"
 #else
 void match_init_all(DBContext *db);
 void match_tick_timers(int64_t now);

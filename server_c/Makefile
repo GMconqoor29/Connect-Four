@@ -19,16 +19,19 @@ PG_CFLAGS := -DHAVE_LIBPQ=0
 PG_LIBS   :=
 endif
 
-INCLUDES := -I. $(PG_CFLAGS) $(CJSON_CFLAGS)
+INCLUDES := -Iinclude $(PG_CFLAGS) $(CJSON_CFLAGS)
 LDLIBS   := $(PG_LIBS) $(CJSON_LIBS) -lcrypt -lm
 
 TARGET    := connect4_server
+SRC_DIR   := src
+INC_DIR   := include
 BUILD_DIR := build
 TEST_DIR  := tests
 
-# Automatically pick up existing .c source files in server_c/
-SRCS     := $(wildcard *.c)
-OBJS     := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SRCS))
+# Automatically pick up existing .c source files in server_c/src/
+SRCS     := $(wildcard $(SRC_DIR)/*.c)
+HEADERS  := $(wildcard $(INC_DIR)/*.h)
+OBJS     := $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.o,$(SRCS))
 LIB_OBJS := $(filter-out $(BUILD_DIR)/main.o,$(OBJS))
 
 # Unit test binaries built from tests/test_*.c
@@ -42,22 +45,22 @@ all: $(TARGET)
 $(TARGET): $(OBJS)
 	@if [ -z "$(OBJS)" ]; then \
 		echo "No .c files found yet. Checking protocol.h syntax..."; \
-		$(CC) $(CFLAGS) $(INCLUDES) -fsyntax-only protocol.h && echo "protocol.h syntax OK."; \
+		$(CC) $(CFLAGS) $(INCLUDES) -fsyntax-only $(INC_DIR)/protocol.h && echo "protocol.h syntax OK."; \
 	else \
 		$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDLIBS); \
 	fi
 
-$(BUILD_DIR)/%.o: %.c *.h | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: $(SRC_DIR)/%.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
-$(BUILD_DIR)/test_%: $(TEST_DIR)/test_%.c $(LIB_OBJS) *.h | $(BUILD_DIR)
+$(BUILD_DIR)/test_%: $(TEST_DIR)/test_%.c $(LIB_OBJS) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $< $(LIB_OBJS) $(LDLIBS)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 check-protocol:
-	@for h in protocol.h $(filter-out protocol.h,$(wildcard *.h)); do \
+	@for h in $(INC_DIR)/protocol.h $(filter-out $(INC_DIR)/protocol.h,$(HEADERS)); do \
 		$(CC) $(CFLAGS) $(INCLUDES) -x c-header -fsyntax-only "$$h" || exit 1; \
 	done
 	@echo "All C header contracts (v2.1) syntax check passed (HAVE_LIBPQ=$(HAVE_LIBPQ))."

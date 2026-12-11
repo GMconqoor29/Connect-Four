@@ -12,7 +12,7 @@ from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'docs/report2/part_b'
+OUT = ROOT / 'docs/report2'
 FIG = OUT / 'diagrams'
 FIG.mkdir(parents=True, exist_ok=True)
 BUILD = ROOT / 'build/report2'
@@ -93,7 +93,7 @@ def figures():
         (1,0,'GAME_OVER LOSS, elo_delta=0'),(0,1,'REMATCH'),(1,2,'INSERT trận mới, Bot RED'),
         (1,0,'OK → GAME_START → OPP_MOVE')])
     # Keep the exact Mermaid sources alongside the summary diagrams.
-    source=(ROOT/'REPORT_2_PLAN.md').read_text(encoding='utf-8')
+    source=(ROOT/'docs/report2/REPORT_2_PLAN.md').read_text(encoding='utf-8')
     for section,name in [('### 2.3','05_erd'),('#### Sơ đồ 2:','06_seq2_pvp'),('#### Sơ đồ 3:','07_seq3_controls'),('#### Sơ đồ 4:','08_seq4_bot')]:
         tail=source.split(section,1)[1]
         mermaid=re.search(r'```mermaid\s*\n(.*?)```',tail,re.S).group(1)
@@ -187,7 +187,7 @@ def report():
     p('Nguồn nội bộ: PLAN.md mục 3.2; REPORT_2_PLAN.md mục 2.3–2.4; database/schema.sql; server_c/protocol.h; evidence/demo_transcript.txt. Sơ đồ PNG/SVG là bản tóm tắt; file Mermaid .mmd đi kèm giữ nguyên đặc tả đầy đủ.')
     d.save(OUT/'Phase2_B_Report.docx')
     backup=BUILD/'Group11_before_phase2_b.docx'
-    if not backup.exists():backup.write_bytes((ROOT/'Group11.docx').read_bytes())
+    if not backup.exists():backup.write_bytes((ROOT/'docs/reports/Group11.docx').read_bytes())
     combined=Document(backup)
     combined.add_section(WD_SECTION_START.NEW_PAGE)
     # Namespace appended report styles to preserve the original proposal formatting.
@@ -225,7 +225,7 @@ def report():
                     rid,_=combined.part.get_or_add_image(BytesIO(image_part.blob))
                     node.set(attr,rid)
         body.insert(len(body)-1,el)
-    combined.save(ROOT/'Group11.docx')
+    combined.save(ROOT/'docs/reports/Group11.docx')
 
 if __name__=='__main__':
     figures();report()
