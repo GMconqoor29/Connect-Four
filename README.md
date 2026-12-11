@@ -11,7 +11,7 @@
 
 ## Tài liệu dự án (Chuẩn đồng bộ v2.1)
 - [`PLAN.md`](PLAN.md): Kế hoạch tổng thể v2.1, kiến trúc hệ thống, hợp đồng 7 file `.h`, thiết kế DB, thuật toán ELO & Bot AI, và lộ trình M0–M7 ưu tiên MVP chấm điểm.
-- [`REPORT_2_PLAN.md`](REPORT_2_PLAN.md): Kế hoạch chuẩn bị **Báo cáo Tiến độ Lần 2 (Full System Design)**, bộ sơ đồ I/O, State Machine, ERD, đủ 5 Sequence Diagrams, đặc tả Wireframe 4 màn hình UI và dàn ý 18 slides.
+- [`docs/report2/REPORT_2_PLAN.md`](docs/report2/REPORT_2_PLAN.md): Kế hoạch chuẩn bị **Báo cáo Tiến độ Lần 2 (Full System Design)**, bộ sơ đồ I/O, State Machine, ERD, đủ 5 Sequence Diagrams, đặc tả Wireframe 4 màn hình UI và dàn ý 18 slides.
 - [`protocol_ndjson.md`](protocol_ndjson.md): Đặc tả giao thức tầng ứng dụng NDJSON v2.1 (Bản chuẩn Tiếng Việt, kèm danh mục 32 trường hợp biên `#01`–`#32`).
 - [`protocol_ndjson_en.md`](protocol_ndjson_en.md): Đặc tả giao thức tầng ứng dụng NDJSON v2.1 (Tiếng Anh).
 - [`server_c/protocol.h`](server_c/protocol.h): Header C v2.1 định nghĩa hằng số, mã lỗi, enum, struct và các hàm kiểm tra giao thức dùng chung.

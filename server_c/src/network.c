@@ -23,6 +23,28 @@ static int g_listen_fd = -1;
 static uint16_t g_bound_port = 0;
 static ClientConn g_conns[MAX_CLIENTS];
 
+static bool network_trace_enabled(void) {
+    static int cached = -1;
+    if (cached < 0) {
+        const char *v = getenv("CONNECT4_TRACE");
+        cached = (v && v[0] != '\0' && strcmp(v, "0") != 0) ? 1 : 0;
+    }
+    return cached != 0;
+}
+
+static void network_trace_log(const char *dir, const ClientConn *conn, const char *line) {
+    if (!network_trace_enabled() || !conn || !line) {
+        return;
+    }
+    const ClientSession *s = (const ClientSession *)conn->user_data;
+    if (s && s->active && s->username[0] != '\0') {
+        fprintf(stdout, "[%s fd=%d %-8s] %s\n", dir, conn->fd, s->username, line);
+    } else {
+        fprintf(stdout, "[%s fd=%d %-8s] %s\n", dir, conn->fd, "-", line);
+    }
+    fflush(stdout);
+}
+
 int64_t monotonic_sec(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
@@ -170,6 +192,8 @@ bool network_send_line(ClientConn *conn, const char *json_str) {
     memcpy(conn->send_buf + conn->send_len, json_str, len);
     conn->send_buf[conn->send_len + len] = '\n';
     conn->send_len += len + 1;
+
+    network_trace_log("S->C", conn, json_str);
 
     return flush_send_buf(conn);
 }
@@ -339,6 +363,7 @@ static void process_incoming_bytes(ClientConn *conn, const char *data, size_t le
             line_buf[line_len] = '\0';
 
             if (line_len > 0) {
+                network_trace_log("C->S", conn, line_buf);
                 lobby_on_line(conn, line_buf, now);
             }
 

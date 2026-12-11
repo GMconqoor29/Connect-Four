@@ -1,8 +1,8 @@
 PHASE 2 — PHẦN B — NGUYỄN ĐỨC HOÀNG
 
 1. MỞ DEMO TRÊN WINDOWS
-Nhấp đúp Demo-Phase2-B.cmd trong thư mục Connect-Four, hoặc chạy:
-  .\Demo-Phase2-B.cmd
+Nhấp đúp scripts\Demo-Phase2-B.cmd, hoặc chạy:
+  .\scripts\Demo-Phase2-B.cmd
 
 Script tự bật PostgreSQL trong Ubuntu, build code C, chạy test,
 truy vấn 3 bảng/3 Bot, chạy minh họa engine/ELO và PING TCP.
