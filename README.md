@@ -27,35 +27,58 @@
 
 ---
 
-## Hướng dẫn cài đặt và chạy
+## Hướng dẫn cài đặt và chạy (Linux & Windows)
+
+> **Lưu ý nền tảng:**
+> - **Client Python (`client_python/`):** Chạy trực tiếp trên cả **Linux** và **Windows**.
+> - **Server C (`server_c/`):** Sử dụng POSIX socket (`poll()`, `clock_gettime`, `crypt_r`), nên trên **Windows** cần biên dịch và chạy trong **WSL2 (Ubuntu)**; Client GUI trên Windows kết nối thẳng tới `127.0.0.1:5000`.
 
 ### 1. Cài đặt thư viện phụ thuộc
 
-**Ubuntu / Debian:**
+#### Trên Linux (Ubuntu / Debian) hoặc Windows (bên trong WSL2 Ubuntu)
 ```bash
 sudo apt update
 sudo apt install -y build-essential pkg-config postgresql libpq-dev libcjson-dev python3 python3-pip python3-venv python3-tk
 ```
 
-**Arch Linux:**
+*(Nếu dùng Windows chưa cài WSL2, mở PowerShell với quyền Administrator và chạy `wsl --install -d Ubuntu`, sau đó mở terminal Ubuntu để chạy lệnh trên.)*
+
+#### Trên Linux (Arch Linux)
 ```bash
 sudo pacman -S --needed base-devel pkgconf postgresql postgresql-libs cjson python python-pip tk
 ```
 
-**Thư viện Python cho Client GUI:**
+#### Môi trường Python cho Client GUI
+
+**Linux (bash/zsh):**
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r client_python/requirements.txt
 ```
 
-### 2. Khởi tạo cơ sở dữ liệu PostgreSQL
+**Windows (PowerShell):**
+*(Yêu cầu cài Python 3.10+ có sẵn `tcl/tk` và chọn "Add Python to PATH".)*
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r client_python\requirements.txt
+```
+*(Nếu dùng Command Prompt `cmd`, kích hoạt môi trường bằng `.venv\Scripts\activate.bat`.)*
+
+---
+
+### 2. Khởi tạo cơ sở dữ liệu PostgreSQL (Linux / WSL2 Ubuntu)
+
 ```bash
-# (Riêng trên Arch Linux lần đầu cài PostgreSQL: khởi tạo cluster và bật dịch vụ)
+# Bật dịch vụ PostgreSQL:
+# - Ubuntu / WSL2:
+sudo service postgresql start
+# - Arch Linux (lần đầu cần initdb):
 # sudo -iu postgres initdb -D /var/lib/postgres/data
 # sudo systemctl enable --now postgresql
 
-# Tạo database connect_four và nạp bảng + tài khoản Bot (BOT_EASY, BOT_MEDIUM, BOT_HARD)
+# Tạo database connect_four và nạp bảng + 3 tài khoản Bot (BOT_EASY, BOT_MEDIUM, BOT_HARD)
 sudo -u postgres createdb connect_four
 sudo -u postgres psql -d connect_four -f database/schema.sql
 
@@ -63,7 +86,10 @@ sudo -u postgres psql -d connect_four -f database/schema.sql
 cp database/db_config.env.example database/db_config.env
 ```
 
-### 3. Biên dịch, kiểm tra và chạy Server C
+---
+
+### 3. Biên dịch, kiểm tra và chạy Server C (Linux / WSL2 Ubuntu)
+
 ```bash
 cd server_c
 make check-protocol
@@ -72,13 +98,32 @@ make
 ./connect4_server
 ```
 
+*(Server mặc định lắng nghe cổng `5000`, có thể đổi bằng `./connect4_server <port>` hoặc biến môi trường `CONNECT4_PORT`.)*
+
+---
+
 ### 4. Chạy Client GUI (Python)
+
+**Linux:**
 ```bash
 source .venv/bin/activate
 python3 client_python/main.py
 ```
 
-### 5. Test nhanh Server bằng `nc`
+**Windows (PowerShell / CMD):**
+```powershell
+.\.venv\Scripts\Activate.ps1
+python client_python\main.py
+```
+
+**Chạy nhanh demo có sẵn:**
+- **Windows:** Nhấp đúp `scripts\Demo-GUI.cmd` (chạy Mock Server + GUI) hoặc `scripts\Demo-Phase2-B.cmd` (chạy kiểm thử Phase 2 qua WSL2).
+- **Linux:** Chạy `python3 scripts/demo_gui.py` hoặc `python3 scripts/demo_phase2_b.py`.
+
+---
+
+### 5. Test nhanh Server bằng `nc` (Linux / WSL2 Ubuntu)
+
 ```bash
 nc localhost 5000
 {"type":"REGISTER","id":1,"user":"hieu","pass":"123456"}
