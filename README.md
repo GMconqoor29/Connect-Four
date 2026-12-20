@@ -100,6 +100,37 @@ make
 
 *(Server mặc định lắng nghe cổng `5000`, có thể đổi bằng `./connect4_server <port>` hoặc biến môi trường `CONNECT4_PORT`.)*
 
+Server C sử dụng PostgreSQL thật cho tài khoản, hồ sơ, lịch sử và replay.
+Điền thông tin vào `database/db_config.env`; server đọc được file này khi chạy
+từ thư mục gốc hoặc `server_c/`. Các biến `PG*` đã đặt trong môi trường được
+ưu tiên hơn file cấu hình. Nếu DB không kết nối được, các lệnh cần DB trả
+`ERR 500`, không chuyển sang lưu tạm trong RAM.
+
+`server_c/src/match.c` xử lý tạo trận DB-first, MOVE/SYNC, đầu hàng, xin hòa,
+pause/resume, timeout, mất kết nối và đấu lại đổi màu. Khi lỗi lưu kết quả,
+server trả người chơi về IDLE, gửi GAME_OVER với elo_delta=0 và ghi log lỗi.
+Bot hiện đi nước hợp lệ ưu tiên cột giữa khi chưa liên kết `ai_bot.c`;
+thuật toán AI EASY/MEDIUM/HARD thuộc issue #11. Khi module đó được thêm vào,
+match tự gọi `bot_choose_move` theo mức độ đã chọn.
+
+Kiểm thử PostgreSQL (cần `python3`, quyền tạo schema và kết nối qua biến `PG*`):
+
+```bash
+cd server_c
+PGHOST=/var/run/postgresql PGDATABASE=connect_four make test-database
+```
+
+Test tạo schema riêng `connect4_test_<pid>` và xóa schema đó khi thành công,
+không sửa bảng ứng dụng. Nếu test thất bại, schema được giữ để kiểm tra.
+Test bao gồm mật khẩu SHA-512, lỗi SQL/rollback, thống kê PvP/Bot,
+history/replay, phục hồi kết nối và TCP với hai lần khởi động server.
+`integration_match_wire.py` chạy server C thật để kiểm tra trận PvP/Bot,
+controls, rematch, timeout, mất kết nối và tiêm lỗi SQL lúc tạo/kết thúc trận.
+`test_match.c` dùng thời gian giả lập để kiểm tra auto-resume 60 giây và
+bù giờ ngay lập tức, đồng thời kiểm tra hòa 42 nước và giới hạn 128 trận.
+`make test` chạy các unit test độc lập với PostgreSQL; riêng test lobby dùng
+fixture RAM trong `server_c/tests/support/`.
+
 ---
 
 ### 4. Chạy Client GUI (Python)
