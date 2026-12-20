@@ -11,6 +11,11 @@ typedef struct {
     int bot_user_ids[4]; /* index theo BotDifficulty: 1=EASY, 2=MEDIUM, 3=HARD */
 } DBContext;
 
+/* Zero-initialize DBContext before first use; close before discarding it.
+ * db_load_env reads PG* settings without overriding the process environment.
+ * All functions run synchronously on the server event-loop thread.
+ */
+
 bool db_load_env(const char *path);
 bool db_connect(DBContext *db);
 bool db_ensure_connected(DBContext *db); /* kiểm tra CONNECTION_OK, nếu đứt gọi PQreset */
@@ -34,6 +39,9 @@ ProtocolErrorCode db_match_finish(DBContext *db, int game_id,
                                   const int *moves, int move_count);
 ProtocolErrorCode db_get_history(DBContext *db, int user_id, const char *mode_filter, int limit,
                                  ProtocolHistoryEntry *out_entries, int *out_count);
+/* Caller supplies username buffers of USERNAME_MAX_LEN+1 and 42 move slots.
+ * History caller supplies at least limit entries (1..HISTORY_MAX_LIMIT).
+ */
 ProtocolErrorCode db_get_game(DBContext *db, int game_id,
                               char *out_red, char *out_yellow,
                               PieceColor *out_winner, int *out_moves, int *out_move_count);

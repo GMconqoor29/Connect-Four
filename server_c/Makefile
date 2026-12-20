@@ -56,6 +56,10 @@ $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c $(HEADERS) | $(BUILD_DIR)
 $(BUILD_DIR)/test_%: $(TEST_DIR)/test_%.c $(LIB_OBJS) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $< $(LIB_OBJS) $(LDLIBS)
 
+# Framing/lobby tests deliberately use an isolated in-memory fixture, never production DB.
+$(BUILD_DIR)/test_framing_and_lobby: $(TEST_DIR)/test_framing_and_lobby.c $(TEST_DIR)/support/database_stub.c $(LIB_OBJS) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $(TEST_DIR)/test_framing_and_lobby.c $(TEST_DIR)/support/database_stub.c $(filter-out $(BUILD_DIR)/database.o,$(LIB_OBJS)) $(LDLIBS)
+
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
