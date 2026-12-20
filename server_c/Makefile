@@ -57,8 +57,12 @@ $(BUILD_DIR)/test_%: $(TEST_DIR)/test_%.c $(LIB_OBJS) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $< $(LIB_OBJS) $(LDLIBS)
 
 # Framing/lobby tests deliberately use an isolated in-memory fixture, never production DB.
-$(BUILD_DIR)/test_framing_and_lobby: $(TEST_DIR)/test_framing_and_lobby.c $(TEST_DIR)/support/database_stub.c $(LIB_OBJS) $(HEADERS) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $(TEST_DIR)/test_framing_and_lobby.c $(TEST_DIR)/support/database_stub.c $(filter-out $(BUILD_DIR)/database.o,$(LIB_OBJS)) $(LDLIBS)
+$(BUILD_DIR)/test_framing_and_lobby: $(TEST_DIR)/test_framing_and_lobby.c $(TEST_DIR)/support/database_stub.c $(TEST_DIR)/support/match_stub.c $(LIB_OBJS) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $(TEST_DIR)/test_framing_and_lobby.c $(TEST_DIR)/support/database_stub.c $(TEST_DIR)/support/match_stub.c $(filter-out $(BUILD_DIR)/database.o $(BUILD_DIR)/match.o,$(LIB_OBJS)) $(LDLIBS)
+
+# Deterministic match tests inject clock values, persistence failures and event capture.
+$(BUILD_DIR)/test_match: $(TEST_DIR)/test_match.c $(BUILD_DIR)/match.o $(BUILD_DIR)/game_engine.o $(BUILD_DIR)/elo.o $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $< $(BUILD_DIR)/match.o $(BUILD_DIR)/game_engine.o $(BUILD_DIR)/elo.o $(LDLIBS)
 
 $(BUILD_DIR)/integration_database: $(TEST_DIR)/integration_database.c $(BUILD_DIR)/database.o $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $< $(BUILD_DIR)/database.o $(LDLIBS)
