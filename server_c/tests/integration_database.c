@@ -201,6 +201,7 @@ int main(void) {
     setenv("PGHOST", PQhost(db.conn), 1);
     setenv("PGPORT", PQport(db.conn), 1);
     assert(system("python3 tests/integration_database_wire.py") == 0);
+    assert(system("python3 tests/integration_match_wire.py") == 0);
     snprintf(statement, sizeof(statement), "DROP SCHEMA %s CASCADE", schema);
     sql(statement);
     db_close(&db);
