@@ -21,6 +21,7 @@ from gui_lobby import LobbyFrame
 from gui_replay import ReplayFrame
 from network_client import NetworkClient
 from protocol_const import (
+    BOT_ELOS,
     CMD_GET_GAME,
     CMD_LOGOUT,
     DEFAULT_ELO,
@@ -144,6 +145,8 @@ class ConnectFourApp(ctk.CTk):
             opp_info = lobby_frame.players_data.get(opponent)
             if isinstance(opp_info, dict) and isinstance(opp_info.get("elo"), int):
                 opp_elo = int(opp_info["elo"])
+        if opp_elo is None and opponent in BOT_ELOS:
+            opp_elo = BOT_ELOS[opponent]
 
         board_frame = self.frames["board"]
         assert isinstance(board_frame, BoardFrame)
