@@ -20,8 +20,10 @@ from protocol_const import (
     CMD_CHALLENGE,
     CMD_CHANGEPASS,
     CMD_CREATE_ROOM,
+    CMD_CANCEL_MATCH,
     CMD_DECLINE,
     CMD_HISTORY,
+    CMD_FIND_MATCH,
     CMD_JOIN_ROOM,
     CMD_LEAVE_ROOM,
     CMD_LIST_PLAYERS,
@@ -1056,6 +1058,8 @@ class LobbyFrame(ctk.CTkFrame):
         self.port: int = DEFAULT_PORT
 
         self._local_status: str = STATUS_IDLE
+        self._match_search_state = "idle"
+        self._match_search_generation = 0
         self._current_room_id: int | None = None
         self._current_room_turn_time: int = DEFAULT_TURN_TIME_SEC
         self._outgoing_target: str | None = None
@@ -1111,6 +1115,9 @@ class LobbyFrame(ctk.CTkFrame):
             command=self._open_play_bot_dialog,
         )
         self.play_bot_btn.pack(side="left", padx=(0, 8))
+
+        self.find_match_btn = ctk.CTkButton(header_btns, text="Tìm trận ELO", width=112, height=34, command=self._send_find_match)
+        self.find_match_btn.pack(side="left", padx=(0, 8))
 
         self.profile_btn = ctk.CTkButton(
             header_btns,
@@ -1207,6 +1214,13 @@ class LobbyFrame(ctk.CTkFrame):
         )
         self.challenge_banner_label.grid(row=0, column=0, padx=14, pady=10, sticky="w")
 
+        self.match_search_banner = ctk.CTkFrame(self.banner_container, corner_radius=10, fg_color="#064E3B")
+        self.match_search_banner.grid_columnconfigure(0, weight=1)
+        self.match_search_label = ctk.CTkLabel(self.match_search_banner, text="Đang tìm đối thủ theo ELO…")
+        self.match_search_label.grid(row=0, column=0, padx=14, pady=10, sticky="w")
+        self.cancel_match_btn = ctk.CTkButton(self.match_search_banner, text="Hủy tìm", width=100, command=self._send_cancel_match)
+        self.cancel_match_btn.grid(row=0, column=1, padx=14, pady=8, sticky="e")
+
         # 4. Main 2-column area
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.grid(row=3, column=0, padx=18, pady=(2, 16), sticky="nsew")
@@ -1300,6 +1314,7 @@ class LobbyFrame(ctk.CTkFrame):
         self.host = host
         self.port = port
         self._local_status = STATUS_IDLE
+        self._reset_match_search()
         self._current_room_id = None
         self._outgoing_target = None
         self._outgoing_remaining = 0
@@ -1320,6 +1335,7 @@ class LobbyFrame(ctk.CTkFrame):
 
     def cleanup(self) -> None:
         """Cancel all pending UI timers and close all open modal dialogs."""
+        self._reset_match_search()
         if self._outgoing_after_id is not None:
             try:
                 self.after_cancel(self._outgoing_after_id)
@@ -1362,6 +1378,12 @@ class LobbyFrame(ctk.CTkFrame):
         )
 
     def _update_banners(self) -> None:
+        if self._match_search_state != "idle":
+            self.match_search_label.configure(text="Đang hủy tìm trận…" if self._match_search_state == "cancelling" else "Đang tìm đối thủ theo ELO…")
+            self.cancel_match_btn.configure(state="normal" if self._match_search_state == "searching" else "disabled")
+            self.match_search_banner.grid(row=2, column=0, pady=(0, 6), sticky="ew")
+        else:
+            self.match_search_banner.grid_forget()
         if self._current_room_id is not None:
             self.room_banner_label.configure(
                 text=(
@@ -1384,9 +1406,70 @@ class LobbyFrame(ctk.CTkFrame):
         else:
             self.challenge_banner.grid_forget()
 
-        can_create = self._local_status == STATUS_IDLE
+        can_create = self._can_start_lobby_action()
         self.create_room_btn.configure(state="normal" if can_create else "disabled")
         self.play_bot_btn.configure(state="normal" if can_create else "disabled")
+        self.find_match_btn.configure(state="normal" if can_create and self._outgoing_target is None else "disabled")
+
+    def _can_start_lobby_action(self) -> bool:
+        return self._local_status == STATUS_IDLE and self._match_search_state == "idle"
+
+    def _reset_match_search(self) -> None:
+        self._match_search_generation += 1
+        self._match_search_state = "idle"
+
+    def _render_match_search(self) -> None:
+        self._update_banners()
+        self._render_players()
+        self._render_rooms()
+
+    def _send_find_match(self) -> None:
+        if not self.app.client.connected or not self._can_start_lobby_action() or self._outgoing_target is not None:
+            return
+        self._match_search_generation += 1
+        generation = self._match_search_generation
+        self._match_search_state = "starting"
+        self._render_match_search()
+        try:
+            self.app.client.send_command(CMD_FIND_MATCH, on_ok=lambda _m: self._on_find_match_ok(generation), on_err=lambda m: self._on_match_search_err(generation, m))
+        except ConnectionError as exc:
+            self._on_match_search_err(generation, {"reason": str(exc)})
+
+    def _on_find_match_ok(self, generation: int) -> None:
+        if generation != self._match_search_generation or self._match_search_state != "starting":
+            return
+        self._match_search_state = "searching"
+        for dialog in list(self._incoming_dialogs.values()):
+            dialog.close_safely()
+        self._set_outgoing_challenge(None)
+        self._render_match_search()
+
+    def _on_match_search_err(self, generation: int, msg: dict[str, Any]) -> None:
+        if generation != self._match_search_generation:
+            return
+        if self._match_search_state == "cancelling":
+            self._match_search_state = "searching"
+        else:
+            self._match_search_state = "idle"
+        self._render_match_search()
+        self.show_notice(format_error_message(msg.get("code"), msg.get("reason")), color="#F87171")
+
+    def _send_cancel_match(self) -> None:
+        if self._match_search_state != "searching" or not self.app.client.connected:
+            return
+        self._match_search_state = "cancelling"
+        generation = self._match_search_generation
+        self._render_match_search()
+        try:
+            self.app.client.send_command(CMD_CANCEL_MATCH, on_ok=lambda _m: self._on_cancel_match_ok(generation), on_err=lambda m: self._on_match_search_err(generation, m))
+        except ConnectionError as exc:
+            self._on_match_search_err(generation, {"reason": str(exc)})
+
+    def _on_cancel_match_ok(self, generation: int) -> None:
+        if generation != self._match_search_generation or self._match_search_state != "cancelling":
+            return
+        self._reset_match_search()
+        self._render_match_search()
 
     def show_notice(self, message: str, *, color: str = "#93C5FD", duration_ms: int = 5000) -> None:
         if self._notice_after_id is not None:
@@ -1456,7 +1539,7 @@ class LobbyFrame(ctk.CTkFrame):
             return
 
         can_challenge_anyone = (
-            self._local_status == STATUS_IDLE and self._outgoing_target is None
+            self._can_start_lobby_action() and self._outgoing_target is None
         )
 
         for idx, p in enumerate(sorted_players):
@@ -1554,7 +1637,7 @@ class LobbyFrame(ctk.CTkFrame):
             ).pack(anchor="w")
 
             can_join = (
-                self._local_status == STATUS_IDLE
+                self._can_start_lobby_action()
                 and status == ROOM_STATUS_WAITING
                 and players < 2
                 and host != self.username
@@ -1661,7 +1744,7 @@ class LobbyFrame(ctk.CTkFrame):
             )
 
     def _open_play_bot_dialog(self) -> None:
-        if self._local_status != STATUS_IDLE:
+        if not self._can_start_lobby_action():
             return
         dlg = PlayBotDialog(
             self,
@@ -1671,7 +1754,7 @@ class LobbyFrame(ctk.CTkFrame):
         self._register_modal(dlg)
 
     def _send_play_bot(self, difficulty: str, turn_time: int) -> None:
-        if not self.app.client.connected or self._local_status != STATUS_IDLE:
+        if not self.app.client.connected or not self._can_start_lobby_action():
             return
         try:
             self.app.client.send_command(
@@ -1688,7 +1771,7 @@ class LobbyFrame(ctk.CTkFrame):
         self.show_notice(f"Đang bắt đầu ván đấu với {bot_name}...", color="#34D399")
 
     def _open_create_room_dialog(self) -> None:
-        if self._local_status != STATUS_IDLE:
+        if not self._can_start_lobby_action():
             return
         dlg = TurnTimeDialog(
             self,
@@ -1701,7 +1784,7 @@ class LobbyFrame(ctk.CTkFrame):
         self._register_modal(dlg)
 
     def _send_create_room(self, turn_time: int) -> None:
-        if not self.app.client.connected:
+        if not self.app.client.connected or not self._can_start_lobby_action():
             return
         try:
             self.app.client.send_command(
@@ -1731,7 +1814,7 @@ class LobbyFrame(ctk.CTkFrame):
         )
 
     def _send_join_room(self, room_id: int) -> None:
-        if not self.app.client.connected:
+        if not self.app.client.connected or not self._can_start_lobby_action():
             return
         try:
             self.app.client.send_command(
@@ -1773,7 +1856,7 @@ class LobbyFrame(ctk.CTkFrame):
         self.show_notice("Đã rời phòng chờ.", color="#93C5FD")
 
     def _open_challenge_dialog(self, target_user: str) -> None:
-        if self._local_status != STATUS_IDLE or self._outgoing_target is not None:
+        if not self._can_start_lobby_action() or self._outgoing_target is not None:
             return
         dlg = TurnTimeDialog(
             self,
@@ -1786,7 +1869,7 @@ class LobbyFrame(ctk.CTkFrame):
         self._register_modal(dlg)
 
     def _send_challenge(self, target_user: str, turn_time: int) -> None:
-        if not self.app.client.connected:
+        if not self.app.client.connected or not self._can_start_lobby_action():
             return
         try:
             self.app.client.send_command(
@@ -1824,7 +1907,7 @@ class LobbyFrame(ctk.CTkFrame):
         self._on_command_err(msg)
 
     def _send_accept_challenge(self, challenger: str) -> None:
-        if not self.app.client.connected:
+        if not self.app.client.connected or not self._can_start_lobby_action():
             self._close_incoming_dialog(challenger)
             return
         try:
@@ -1933,6 +2016,8 @@ class LobbyFrame(ctk.CTkFrame):
             self.refresh_rooms()
 
     def _handle_incoming_challenge(self, msg: dict[str, Any]) -> None:
+        if self._match_search_state != "idle":
+            return
         challenger = msg.get("from")
         if not isinstance(challenger, str) or not challenger:
             return
@@ -1951,6 +2036,7 @@ class LobbyFrame(ctk.CTkFrame):
 
     def sync_state_for_game_start(self) -> None:
         """Synchronize lobby state when entering a match from any screen."""
+        self._reset_match_search()
         self._current_room_id = None
         self._local_status = STATUS_IN_GAME
         self._set_outgoing_challenge(None)
@@ -1973,6 +2059,7 @@ class LobbyFrame(ctk.CTkFrame):
 
     def return_from_match(self, new_elo: int | None = None) -> None:
         """Restore IDLE lobby state after returning from BoardFrame."""
+        self._reset_match_search()
         self._current_room_id = None
         self._local_status = STATUS_IDLE
         self._set_outgoing_challenge(None)
