@@ -52,7 +52,9 @@ int main(int argc, char **argv) {
 
     DBContext db;
     memset(&db, 0, sizeof(db));
-    db_load_env("database/db_config.env");
+    /* Accept both repository-root and server_c working directories. */
+    if (!db_load_env("database/db_config.env"))
+        db_load_env("../database/db_config.env");
     if (!db_connect(&db)) {
         fprintf(stderr, "[server] Warning: DB connection unavailable at startup; continuing.\n");
     } else {
