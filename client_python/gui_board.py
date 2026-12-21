@@ -1181,10 +1181,19 @@ class BoardFrame(ctk.CTkFrame):
 
     def _cancel_pause_offer(self) -> None:
         self._pause_offered_by_me = False
-        if self._pause_dialog is not None:
-            self._pause_dialog.destroy()
-            self._pause_dialog = None
+        self._close_pause_dialog()
         self._refresh_controls_state()
+
+    def _close_pause_dialog(self) -> None:
+        dialog = self._pause_dialog
+        self._pause_dialog = None
+        if dialog is None:
+            return
+        try:
+            if dialog.winfo_exists():
+                dialog.destroy()
+        except tk.TclError:
+            pass
 
     def _clear_pause_ui(self) -> None:
         self._cancel_pause_offer()
@@ -1245,9 +1254,7 @@ class BoardFrame(ctk.CTkFrame):
 
     def _pause_reply_ok(self) -> None:
         self._pause_request_in_flight = False
-        if self._pause_dialog is not None:
-            self._pause_dialog.destroy()
-            self._pause_dialog = None
+        self._close_pause_dialog()
 
     def _handle_paused(self) -> None:
         if self.game_over or self._is_paused:

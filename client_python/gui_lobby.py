@@ -310,7 +310,7 @@ class PlayBotDialog(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             container,
-            text="Đấu với Bot chỉ tính thành tích vs Bot, không làm thay đổi ELO.",
+            text="Đấu với Bot có thể được cộng ELO theo kết quả và chênh lệch ELO; không bị trừ ELO.",
             font=ctk.CTkFont(size=12),
             text_color="#93C5FD",
             wraplength=360,
@@ -1907,7 +1907,9 @@ class LobbyFrame(ctk.CTkFrame):
         self._on_command_err(msg)
 
     def _send_accept_challenge(self, challenger: str) -> None:
-        if not self.app.client.connected or not self._can_start_lobby_action():
+        # The lobby may still show IN_GAME while the finished board/replay is open.
+        # Receiving CHALLENGED proves the server has already returned us to IDLE.
+        if not self.app.client.connected or self._match_search_state != "idle":
             self._close_incoming_dialog(challenger)
             return
         try:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import socket
 import socketserver
@@ -25,6 +26,7 @@ from protocol_const import (
     BOT_USER_HARD,
     BOT_USER_MEDIUM,
     BOT_USERS,
+    BOT_ELOS,
     CELL_EMPTY,
     CELL_RED,
     CELL_YELLOW,
@@ -276,6 +278,13 @@ def _compute_pvp_elo(
         int(round(ELO_K_FACTOR * (s_red - expected_red))),
         int(round(ELO_K_FACTOR * (s_yellow - expected_yellow))),
     )
+
+
+def _compute_bot_elo_delta(player_elo: int, bot_elo: int, result: str) -> int:
+    """Match elo_compute_bot in the C server (C11 lround for positive values)."""
+    score = {RESULT_WIN: 1.0, RESULT_DRAW: 0.5, RESULT_LOSS: 0.0}[result]
+    expected = 1.0 / (1.0 + 10.0 ** ((bot_elo - player_elo) / 400.0))
+    return max(0, math.floor(ELO_K_FACTOR * (score - expected) + 0.5))
 
 
 _BOT_COL_ORDER: tuple[int, ...] = (3, 2, 4, 1, 5, 0, 6)
@@ -762,7 +771,7 @@ class MockState:
         winner_color: str | None,
         reason: str,
     ) -> list[tuple[MockHandler, dict[str, Any]]]:
-        """Finalize a Bot match without changing player ELO (PvP-only ELO)."""
+        """Finalize a Bot match using protected ELO scoring (Way A)."""
         human_is_red = not is_bot_user(match.red)
         human_user = match.red if human_is_red else match.yellow
         bot_user = match.yellow if human_is_red else match.red
@@ -780,6 +789,9 @@ class MockState:
         human_delta = 0
 
         if human_record is not None:
+            human_delta = _compute_bot_elo_delta(human_record.elo, BOT_ELOS[bot_user], human_res)
+            human_record.elo += human_delta
+            new_elo = human_record.elo
             if human_res == RESULT_WIN:
                 human_record.bot_wins += 1
             elif human_res == RESULT_LOSS:
