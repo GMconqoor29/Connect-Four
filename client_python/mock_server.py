@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import random
 import socket
 import socketserver
 import threading
@@ -14,12 +16,17 @@ from typing import Any
 from protocol_const import (
     BOARD_COLS,
     BOARD_ROWS,
+    BOT_DIFFICULTY_EASY,
+    BOT_DIFFICULTY_HARD,
+    BOT_DIFFICULTY_MEDIUM,
     BOT_EASY_ELO,
     BOT_HARD_ELO,
     BOT_MEDIUM_ELO,
     BOT_USER_EASY,
     BOT_USER_HARD,
     BOT_USER_MEDIUM,
+    BOT_USERS,
+    BOT_ELOS,
     CELL_EMPTY,
     CELL_RED,
     CELL_YELLOW,
@@ -42,6 +49,7 @@ from protocol_const import (
     CMD_LOGOUT,
     CMD_MOVE,
     CMD_PING,
+    CMD_PLAY_BOT,
     CMD_PROFILE,
     CMD_REGISTER,
     CMD_REMATCH,
@@ -117,6 +125,7 @@ from protocol_const import (
     TIMEOUT_SEC,
     TOTAL_CELLS,
     has_bot_prefix,
+    is_bot_user,
     is_known_command,
     is_valid_password,
     is_valid_turn_time,
@@ -189,6 +198,8 @@ class MockMatch:
     moves: list[int] = field(default_factory=list)
     draw_offer_by: str | None = None
     finished: bool = False
+    is_bot_match: bool = False
+    bot_difficulty: str | None = None
 
 
 @dataclass
@@ -267,6 +278,151 @@ def _compute_pvp_elo(
         int(round(ELO_K_FACTOR * (s_red - expected_red))),
         int(round(ELO_K_FACTOR * (s_yellow - expected_yellow))),
     )
+
+
+def _compute_bot_elo_delta(player_elo: int, bot_elo: int, result: str) -> int:
+    """Match elo_compute_bot in the C server (C11 lround for positive values)."""
+    score = {RESULT_WIN: 1.0, RESULT_DRAW: 0.5, RESULT_LOSS: 0.0}[result]
+    expected = 1.0 / (1.0 + 10.0 ** ((bot_elo - player_elo) / 400.0))
+    return max(0, math.floor(ELO_K_FACTOR * (score - expected) + 0.5))
+
+
+_BOT_COL_ORDER: tuple[int, ...] = (3, 2, 4, 1, 5, 0, 6)
+_BOT_DIFFICULTY_BY_USER: dict[str, str] = {
+    BOT_USER_EASY: BOT_DIFFICULTY_EASY,
+    BOT_USER_MEDIUM: BOT_DIFFICULTY_MEDIUM,
+    BOT_USER_HARD: BOT_DIFFICULTY_HARD,
+}
+
+
+def _drop_piece(grid: list[list[str]], col: int, color: str) -> int:
+    """Drop ``color`` into ``col``; return landing row or -1 if full."""
+    for r in range(BOARD_ROWS):
+        if grid[r][col] == "":
+            grid[r][col] = color
+            return r
+    return -1
+
+
+def _valid_bot_cols(grid: list[list[str]]) -> list[int]:
+    return [c for c in _BOT_COL_ORDER if grid[BOARD_ROWS - 1][c] == ""]
+
+
+def _find_immediate_win(grid: list[list[str]], color: str) -> int | None:
+    for col in _valid_bot_cols(grid):
+        row = _drop_piece(grid, col, color)
+        won = _check_win(grid, row, col, color)
+        grid[row][col] = ""
+        if won:
+            return col
+    return None
+
+
+def _score_window(window: list[str], bot_color: str, opp_color: str) -> int:
+    bot_count = window.count(bot_color)
+    opp_count = window.count(opp_color)
+    empty_count = window.count("")
+    if bot_count == 4:
+        return 10000
+    if opp_count == 4:
+        return -10000
+    if bot_count == 3 and empty_count == 1:
+        return 12
+    if bot_count == 2 and empty_count == 2:
+        return 3
+    if opp_count == 3 and empty_count == 1:
+        return -15
+    if opp_count == 2 and empty_count == 2:
+        return -2
+    return 0
+
+
+def _evaluate_board(grid: list[list[str]], bot_color: str) -> int:
+    opp_color = opposite_color(bot_color) or COLOR_RED
+    score = sum(1 for r in range(BOARD_ROWS) if grid[r][3] == bot_color) * 3
+    for r in range(BOARD_ROWS):
+        for c in range(BOARD_COLS - 3):
+            score += _score_window([grid[r][c + i] for i in range(4)], bot_color, opp_color)
+    for c in range(BOARD_COLS):
+        for r in range(BOARD_ROWS - 3):
+            score += _score_window([grid[r + i][c] for i in range(4)], bot_color, opp_color)
+    for r in range(BOARD_ROWS - 3):
+        for c in range(BOARD_COLS - 3):
+            score += _score_window([grid[r + i][c + i] for i in range(4)], bot_color, opp_color)
+            score += _score_window([grid[r + 3 - i][c + i] for i in range(4)], bot_color, opp_color)
+    return score
+
+
+def _minimax(
+    grid: list[list[str]],
+    depth: int,
+    alpha: int,
+    beta: int,
+    maximizing: bool,
+    bot_color: str,
+    opp_color: str,
+) -> tuple[int | None, int]:
+    valid_cols = _valid_bot_cols(grid)
+    if not valid_cols:
+        return None, 0
+    if depth == 0:
+        return None, _evaluate_board(grid, bot_color)
+
+    win_col = _find_immediate_win(grid, bot_color if maximizing else opp_color)
+    if win_col is not None:
+        bonus = 100000 + depth
+        return win_col, bonus if maximizing else -bonus
+
+    best_col = valid_cols[0]
+    if maximizing:
+        value = -10**9
+        for col in valid_cols:
+            row = _drop_piece(grid, col, bot_color)
+            _, new_score = _minimax(grid, depth - 1, alpha, beta, False, bot_color, opp_color)
+            grid[row][col] = ""
+            if new_score > value:
+                value = new_score
+                best_col = col
+            alpha = max(alpha, value)
+            if alpha >= beta:
+                break
+        return best_col, value
+
+    value = 10**9
+    for col in valid_cols:
+        row = _drop_piece(grid, col, opp_color)
+        _, new_score = _minimax(grid, depth - 1, alpha, beta, True, bot_color, opp_color)
+        grid[row][col] = ""
+        if new_score < value:
+            value = new_score
+            best_col = col
+        beta = min(beta, value)
+        if alpha >= beta:
+            break
+    return best_col, value
+
+
+def _bot_choose_move(grid: list[list[str]], bot_color: str, difficulty: str) -> int:
+    """Choose a valid column for Bot AI based on ``difficulty``."""
+    valid_cols = _valid_bot_cols(grid)
+    if not valid_cols:
+        raise RuntimeError("No valid columns for bot move")
+
+    win_col = _find_immediate_win(grid, bot_color)
+    if win_col is not None:
+        return win_col
+
+    opp_color = opposite_color(bot_color) or COLOR_RED
+    block_col = _find_immediate_win(grid, opp_color)
+    if block_col is not None:
+        return block_col
+
+    if difficulty == BOT_DIFFICULTY_EASY:
+        return random.choice(valid_cols)
+
+    depth = 3 if difficulty == BOT_DIFFICULTY_MEDIUM else 5
+    best_col, _ = _minimax(grid, depth, -10**9, 10**9, True, bot_color, opp_color)
+    return best_col if best_col is not None else valid_cols[0]
 
 
 class MockState:
@@ -398,7 +554,22 @@ class MockState:
         *,
         room_id: int | None = None,
     ) -> tuple[MockMatch, list[tuple[MockHandler, dict[str, Any]]]]:
-        """Create a MockMatch, transition both players to IN_GAME, and queue GAME_START."""
+        """Create a PvP MockMatch, transition both players to IN_GAME, and queue GAME_START."""
+        return self.create_match_locked(
+            red_user, yellow_user, turn_time, room_id=room_id, is_bot_match=False
+        )
+
+    def create_match_locked(
+        self,
+        red_user: str,
+        yellow_user: str,
+        turn_time: int,
+        *,
+        room_id: int | None = None,
+        is_bot_match: bool = False,
+        bot_difficulty: str | None = None,
+    ) -> tuple[MockMatch, list[tuple[MockHandler, dict[str, Any]]]]:
+        """Create a PvP or Bot MockMatch, transition human player(s) to IN_GAME, and queue events."""
         game_id = self.next_game_id
         self.next_game_id += 1
         match = MockMatch(
@@ -408,20 +579,20 @@ class MockState:
             room_id=room_id,
             turn_time=turn_time,
             turn_start=time.monotonic(),
+            is_bot_match=is_bot_match,
+            bot_difficulty=bot_difficulty,
         )
         self.matches[game_id] = match
-        self.user_match[red_user] = game_id
-        self.user_match[yellow_user] = game_id
-        self.rematch_states.pop(red_user, None)
-        self.rematch_states.pop(yellow_user, None)
-        self.rematch_offline_peers.pop(red_user, None)
-        self.rematch_offline_peers.pop(yellow_user, None)
-        self.active_sessions[red_user] = STATUS_IN_GAME
-        self.active_sessions[yellow_user] = STATUS_IN_GAME
+        human_players = [u for u in (red_user, yellow_user) if not is_bot_user(u)]
+        for uname in human_players:
+            self.user_match[uname] = game_id
+            self.rematch_states.pop(uname, None)
+            self.rematch_offline_peers.pop(uname, None)
+            self.active_sessions[uname] = STATUS_IN_GAME
 
         deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
-        red_handler = self.handlers.get(red_user)
-        yellow_handler = self.handlers.get(yellow_user)
+        red_handler = None if is_bot_user(red_user) else self.handlers.get(red_user)
+        yellow_handler = None if is_bot_user(yellow_user) else self.handlers.get(yellow_user)
 
         if room_id is not None and red_handler is not None:
             deliveries.append((red_handler, {"type": EVT_ROOM_JOINED, "user": yellow_user}))
@@ -454,16 +625,25 @@ class MockState:
                     },
                 )
             )
-        deliveries.extend(
-            self.build_status_broadcasts_locked(
-                red_user, STATUS_IN_GAME, exclude={red_user, yellow_user}
+
+        # If Bot holds RED (human goes second on rematch #28), play Bot's first move immediately.
+        if is_bot_match and is_bot_user(red_user):
+            diff = bot_difficulty or _BOT_DIFFICULTY_BY_USER.get(red_user, BOT_DIFFICULTY_MEDIUM)
+            bot_col = _bot_choose_move(match.grid, COLOR_RED, diff)
+            bot_row = _drop_piece(match.grid, bot_col, COLOR_RED)
+            match.moves.append(bot_col)
+            match.current_turn = COLOR_YELLOW
+            match.turn_start = time.monotonic()
+            if yellow_handler is not None:
+                deliveries.append(
+                    (yellow_handler, {"type": EVT_OPP_MOVE, "col": bot_col, "row": bot_row})
+                )
+
+        exclude = set(human_players)
+        for uname in human_players:
+            deliveries.extend(
+                self.build_status_broadcasts_locked(uname, STATUS_IN_GAME, exclude=exclude)
             )
-        )
-        deliveries.extend(
-            self.build_status_broadcasts_locked(
-                yellow_user, STATUS_IN_GAME, exclude={red_user, yellow_user}
-            )
-        )
         return match, deliveries
 
     def finish_match_locked(
@@ -484,6 +664,9 @@ class MockState:
             self.rooms.pop(match.room_id, None)
             self.user_room.pop(match.red, None)
             self.user_room.pop(match.yellow, None)
+
+        if match.is_bot_match:
+            return self._finish_bot_match_locked(match, winner_color, reason)
 
         red_record = self.users.get(match.red)
         yellow_record = self.users.get(match.yellow)
@@ -580,6 +763,85 @@ class MockState:
                         )
                     )
                 deliveries.extend(self.build_status_broadcasts_locked(uname, STATUS_IDLE))
+        return deliveries
+
+    def _finish_bot_match_locked(
+        self,
+        match: MockMatch,
+        winner_color: str | None,
+        reason: str,
+    ) -> list[tuple[MockHandler, dict[str, Any]]]:
+        """Finalize a Bot match using protected ELO scoring (Way A)."""
+        human_is_red = not is_bot_user(match.red)
+        human_user = match.red if human_is_red else match.yellow
+        bot_user = match.yellow if human_is_red else match.red
+        human_color = COLOR_RED if human_is_red else COLOR_YELLOW
+
+        if winner_color is None:
+            human_res = RESULT_DRAW
+        elif winner_color == human_color:
+            human_res = RESULT_WIN
+        else:
+            human_res = RESULT_LOSS
+
+        human_record = self.users.get(human_user)
+        new_elo = human_record.elo if human_record is not None else DEFAULT_ELO
+        human_delta = 0
+
+        if human_record is not None:
+            human_delta = _compute_bot_elo_delta(human_record.elo, BOT_ELOS[bot_user], human_res)
+            human_record.elo += human_delta
+            new_elo = human_record.elo
+            if human_res == RESULT_WIN:
+                human_record.bot_wins += 1
+            elif human_res == RESULT_LOSS:
+                human_record.bot_losses += 1
+            else:
+                human_record.bot_draws += 1
+
+        finished_record = MockFinishedGame(
+            game_id=match.game_id,
+            red=match.red,
+            yellow=match.yellow,
+            winner=winner_color or COLOR_DRAW,
+            reason=reason,
+            red_elo_delta=human_delta if human_is_red else 0,
+            yellow_elo_delta=0 if human_is_red else human_delta,
+            is_bot_match=True,
+            moves=list(match.moves),
+            ended_at=int(time.time()),
+        )
+        self.finished_games[match.game_id] = finished_record
+        self.finished_order.append(match.game_id)
+
+        if human_user in self.active_sessions:
+            self.rematch_states[human_user] = MockRematchState(
+                last_opponent=bot_user,
+                last_color=human_color,
+                last_turn_time=match.turn_time,
+            )
+        else:
+            self.rematch_states.pop(human_user, None)
+
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        if human_user in self.active_sessions:
+            self.active_sessions[human_user] = STATUS_IDLE
+            handler = self.handlers.get(human_user)
+            if handler is not None:
+                deliveries.append(
+                    (
+                        handler,
+                        {
+                            "type": EVT_GAME_OVER,
+                            "game_id": match.game_id,
+                            "result": human_res,
+                            "reason": reason,
+                            "elo_delta": human_delta,
+                            "new_elo": new_elo,
+                        },
+                    )
+                )
+            deliveries.extend(self.build_status_broadcasts_locked(human_user, STATUS_IDLE))
         return deliveries
 
     def invalidate_rematch_locked(self, username: str) -> list[tuple[MockHandler, dict[str, Any]]]:
@@ -839,6 +1101,9 @@ class MockHandler(socketserver.BaseRequestHandler):
             return False
         if cmd_type == CMD_DECLINE:
             self._handle_decline(cmd_id, request)
+            return False
+        if cmd_type == CMD_PLAY_BOT:
+            self._handle_play_bot(cmd_id, request)
             return False
         if cmd_type == CMD_MOVE:
             self._handle_move(cmd_id, request)
@@ -1212,6 +1477,43 @@ class MockHandler(socketserver.BaseRequestHandler):
         self._send_json(_ok(cmd_id, CMD_ACCEPT))
         _dispatch_deliveries(deliveries)
 
+    def _handle_play_bot(self, cmd_id: int, request: dict[str, Any]) -> None:
+        difficulty = request.get("difficulty")
+        if not isinstance(difficulty, str) or difficulty not in BOT_USERS:
+            self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+            return
+
+        if "turn_time" in request:
+            turn_time = request["turn_time"]
+            if not _is_strict_int(turn_time) or not is_valid_turn_time(turn_time):
+                self._send_json(_err(cmd_id, ERR_BAD_ARGUMENTS))
+                return
+        else:
+            turn_time = DEFAULT_TURN_TIME_SEC
+
+        assert self.username is not None
+        sender = self.username
+        deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        with self.state.lock:
+            if self.state.active_sessions.get(sender) != STATUS_IDLE:
+                self._send_json(_err(cmd_id, ERR_INVALID_STATE))
+                return
+            deliveries.extend(self.state.sweep_expired_challenges_locked())
+            deliveries.extend(self.state.cancel_challenges_involving_locked(sender))
+            deliveries.extend(self.state.invalidate_rematch_locked(sender))
+            _match, match_deliveries = self.state.create_match_locked(
+                sender,
+                BOT_USERS[difficulty],
+                turn_time,
+                room_id=None,
+                is_bot_match=True,
+                bot_difficulty=difficulty,
+            )
+            deliveries.extend(match_deliveries)
+
+        self._send_json(_ok(cmd_id, CMD_PLAY_BOT))
+        _dispatch_deliveries(deliveries)
+
     def _handle_decline(self, cmd_id: int, request: dict[str, Any]) -> None:
         challenger = request.get("user")
         if not isinstance(challenger, str) or not challenger:
@@ -1281,18 +1583,15 @@ class MockHandler(socketserver.BaseRequestHandler):
                     elif match.grid[BOARD_ROWS - 1][col] != "":
                         error_code = ERR_COLUMN_FULL
                     else:
-                        placed_row = -1
-                        for r in range(BOARD_ROWS):
-                            if match.grid[r][col] == "":
-                                match.grid[r][col] = my_color
-                                placed_row = r
-                                break
+                        placed_row = _drop_piece(match.grid, col, my_color)
                         match.moves.append(col)
                         match.draw_offer_by = None
                         match.turn_start = time.monotonic()
                         ok_payload = _ok(cmd_id, CMD_MOVE, col=col, row=placed_row)
 
-                        opp_handler = self.state.handlers.get(opp_user)
+                        opp_handler = (
+                            None if match.is_bot_match else self.state.handlers.get(opp_user)
+                        )
                         if opp_handler is not None:
                             deliveries.append(
                                 (
@@ -1309,6 +1608,28 @@ class MockHandler(socketserver.BaseRequestHandler):
                             deliveries.extend(
                                 self.state.finish_match_locked(match, None, REASON_BOARD_FULL)
                             )
+                        elif match.is_bot_match:
+                            bot_color = COLOR_YELLOW if my_color == COLOR_RED else COLOR_RED
+                            diff = match.bot_difficulty or _BOT_DIFFICULTY_BY_USER.get(
+                                opp_user, BOT_DIFFICULTY_MEDIUM
+                            )
+                            bot_col = _bot_choose_move(match.grid, bot_color, diff)
+                            bot_row = _drop_piece(match.grid, bot_col, bot_color)
+                            match.moves.append(bot_col)
+                            match.turn_start = time.monotonic()
+                            deliveries.append(
+                                (self, {"type": EVT_OPP_MOVE, "col": bot_col, "row": bot_row})
+                            )
+                            if _check_win(match.grid, bot_row, bot_col, bot_color):
+                                deliveries.extend(
+                                    self.state.finish_match_locked(match, bot_color, REASON_CONNECT4)
+                                )
+                            elif len(match.moves) >= TOTAL_CELLS:
+                                deliveries.extend(
+                                    self.state.finish_match_locked(match, None, REASON_BOARD_FULL)
+                                )
+                            else:
+                                match.current_turn = my_color
                         else:
                             match.current_turn = (
                                 COLOR_YELLOW if my_color == COLOR_RED else COLOR_RED
@@ -1371,6 +1692,7 @@ class MockHandler(socketserver.BaseRequestHandler):
                 self.state.active_sessions.get(sender) != STATUS_IN_GAME
                 or match is None
                 or match.finished
+                or match.is_bot_match
                 or match.draw_offer_by is not None
             ):
                 self._send_json(_err(cmd_id, ERR_INVALID_STATE))
@@ -1453,7 +1775,24 @@ class MockHandler(socketserver.BaseRequestHandler):
                 error_code = ERR_INVALID_STATE
             else:
                 opp = my_state.last_opponent
-                if opp not in self.state.active_sessions:
+                if is_bot_user(opp):
+                    new_my_color = opposite_color(my_state.last_color)
+                    if new_my_color == COLOR_RED:
+                        red_user, yellow_user = sender, opp
+                    else:
+                        red_user, yellow_user = opp, sender
+                    turn_time = my_state.last_turn_time
+                    deliveries.extend(self.state.cancel_challenges_involving_locked(sender))
+                    _match, match_deliveries = self.state.create_match_locked(
+                        red_user,
+                        yellow_user,
+                        turn_time,
+                        room_id=None,
+                        is_bot_match=True,
+                        bot_difficulty=_BOT_DIFFICULTY_BY_USER.get(opp, BOT_DIFFICULTY_MEDIUM),
+                    )
+                    deliveries.extend(match_deliveries)
+                elif opp not in self.state.active_sessions:
                     self.state.rematch_states.pop(sender, None)
                     error_code = ERR_PLAYER_NOT_FOUND
                 else:

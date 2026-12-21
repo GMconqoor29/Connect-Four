@@ -8,17 +8,27 @@ from typing import Any, Callable
 import customtkinter as ctk
 
 from protocol_const import (
+    BOT_DIFFICULTY_EASY,
+    BOT_DIFFICULTY_HARD,
+    BOT_DIFFICULTY_MEDIUM,
+    BOT_EASY_ELO,
+    BOT_HARD_ELO,
+    BOT_MEDIUM_ELO,
+    BOT_USERS,
     CHALLENGE_TIMEOUT_SEC,
     CMD_ACCEPT,
     CMD_CHALLENGE,
     CMD_CHANGEPASS,
     CMD_CREATE_ROOM,
+    CMD_CANCEL_MATCH,
     CMD_DECLINE,
     CMD_HISTORY,
+    CMD_FIND_MATCH,
     CMD_JOIN_ROOM,
     CMD_LEAVE_ROOM,
     CMD_LIST_PLAYERS,
     CMD_LIST_ROOMS,
+    CMD_PLAY_BOT,
     CMD_PROFILE,
     DEFAULT_ELO,
     DEFAULT_HOST,
@@ -74,8 +84,8 @@ def _center_toplevel(win: ctk.CTkToplevel, parent: ctk.CTkBaseClass, width: int,
         win.geometry(f"{width}x{height}")
 
 
-class TurnTimeDialog(ctk.CTkToplevel):
-    """Modal dialog for choosing ``turn_time`` (0 or 5..120s)."""
+class _TurnTimeSelector(ctk.CTkFrame):
+    """Reusable turn_time radio selector (presets 0..120s + custom 5..120s)."""
 
     _PRESETS: list[tuple[str, int]] = [
         ("Không giới hạn (0s)", 0),
@@ -84,6 +94,78 @@ class TurnTimeDialog(ctk.CTkToplevel):
         ("60 giây", 60),
         ("120 giây", 120),
     ]
+
+    def __init__(
+        self,
+        master: ctk.CTkBaseClass,
+        *,
+        on_change: Callable[[], None] | None = None,
+        on_submit: Callable[[], None] | None = None,
+    ) -> None:
+        super().__init__(master, fg_color="transparent")
+        self._on_change = on_change
+        self.grid_columnconfigure(0, weight=1)
+
+        self.preset_var = ctk.StringVar(value=str(DEFAULT_TURN_TIME_SEC))
+        for idx, (label, seconds) in enumerate(self._PRESETS):
+            rb = ctk.CTkRadioButton(
+                self,
+                text=label,
+                variable=self.preset_var,
+                value=str(seconds),
+                command=self._on_preset_selected,
+            )
+            rb.grid(row=idx, column=0, padx=4, pady=3, sticky="w")
+
+        custom_row = ctk.CTkFrame(self, fg_color="transparent")
+        custom_row.grid(row=len(self._PRESETS), column=0, padx=4, pady=(6, 0), sticky="ew")
+        custom_row.grid_columnconfigure(1, weight=1)
+
+        self.custom_rb = ctk.CTkRadioButton(
+            custom_row,
+            text="Tùy chỉnh (5–120s):",
+            variable=self.preset_var,
+            value="custom",
+            command=self._on_custom_selected,
+        )
+        self.custom_rb.grid(row=0, column=0, padx=(0, 8), sticky="w")
+
+        self.custom_entry = ctk.CTkEntry(custom_row, width=90, placeholder_text="45")
+        self.custom_entry.grid(row=0, column=1, sticky="w")
+        self.custom_entry.configure(state="disabled")
+        if on_submit is not None:
+            self.custom_entry.bind("<Return>", lambda _e: on_submit())
+
+    def _on_preset_selected(self) -> None:
+        self.custom_entry.configure(state="disabled")
+        if self._on_change is not None:
+            self._on_change()
+
+    def _on_custom_selected(self) -> None:
+        self.custom_entry.configure(state="normal")
+        self.custom_entry.focus_set()
+        if self._on_change is not None:
+            self._on_change()
+
+    def get_turn_time(self) -> tuple[int | None, str | None]:
+        """Validate selection and return ``(turn_time, error_message)``."""
+        choice = self.preset_var.get()
+        if choice == "custom":
+            raw = self.custom_entry.get().strip()
+            try:
+                turn_time = int(raw)
+            except ValueError:
+                return None, "Vui lòng nhập số nguyên hợp lệ (0 hoặc 5–120)."
+        else:
+            turn_time = int(choice)
+
+        if not is_valid_turn_time(turn_time):
+            return None, "Thời gian lượt phải là 0 (không giới hạn) hoặc từ 5 đến 120 giây."
+        return turn_time, None
+
+
+class TurnTimeDialog(ctk.CTkToplevel):
+    """Modal dialog for choosing ``turn_time`` (0 or 5..120s)."""
 
     def __init__(
         self,
@@ -103,7 +185,7 @@ class TurnTimeDialog(ctk.CTkToplevel):
         self.title(title)
         self.resizable(False, False)
         self.transient(master.winfo_toplevel())
-        _center_toplevel(self, master, 400, 360)
+        _center_toplevel(self, master, 400, 370)
         self.protocol("WM_DELETE_WINDOW", self.close_safely)
 
         self.grid_columnconfigure(0, weight=1)
@@ -124,36 +206,17 @@ class TurnTimeDialog(ctk.CTkToplevel):
             text_color=("gray45", "gray70"),
             wraplength=330,
             justify="left",
-        ).grid(row=1, column=0, padx=18, pady=(0, 12), sticky="w")
+        ).grid(row=1, column=0, padx=18, pady=(0, 10), sticky="w")
 
-        self.preset_var = ctk.StringVar(value=str(DEFAULT_TURN_TIME_SEC))
-        for idx, (label, seconds) in enumerate(self._PRESETS, start=2):
-            rb = ctk.CTkRadioButton(
-                container,
-                text=label,
-                variable=self.preset_var,
-                value=str(seconds),
-                command=self._on_preset_selected,
-            )
-            rb.grid(row=idx, column=0, padx=22, pady=3, sticky="w")
-
-        custom_row = ctk.CTkFrame(container, fg_color="transparent")
-        custom_row.grid(row=7, column=0, padx=22, pady=(6, 4), sticky="ew")
-        custom_row.grid_columnconfigure(1, weight=1)
-
-        self.custom_rb = ctk.CTkRadioButton(
-            custom_row,
-            text="Tùy chỉnh (5–120s):",
-            variable=self.preset_var,
-            value="custom",
-            command=self._on_custom_selected,
+        self.turn_time_selector = _TurnTimeSelector(
+            container,
+            on_change=lambda: self.error_label.configure(text=""),
+            on_submit=self._submit,
         )
-        self.custom_rb.grid(row=0, column=0, padx=(0, 8), sticky="w")
-
-        self.custom_entry = ctk.CTkEntry(custom_row, width=90, placeholder_text="45")
-        self.custom_entry.grid(row=0, column=1, sticky="w")
-        self.custom_entry.configure(state="disabled")
-        self.custom_entry.bind("<Return>", lambda _e: self._submit())
+        self.turn_time_selector.grid(row=2, column=0, padx=18, pady=(0, 4), sticky="ew")
+        self.preset_var = self.turn_time_selector.preset_var
+        self.custom_rb = self.turn_time_selector.custom_rb
+        self.custom_entry = self.turn_time_selector.custom_entry
 
         self.error_label = ctk.CTkLabel(
             container,
@@ -163,10 +226,10 @@ class TurnTimeDialog(ctk.CTkToplevel):
             wraplength=330,
             justify="left",
         )
-        self.error_label.grid(row=8, column=0, padx=18, pady=(4, 6), sticky="w")
+        self.error_label.grid(row=3, column=0, padx=18, pady=(4, 6), sticky="w")
 
         btn_row = ctk.CTkFrame(container, fg_color="transparent")
-        btn_row.grid(row=9, column=0, padx=18, pady=(4, 16), sticky="ew")
+        btn_row.grid(row=4, column=0, padx=18, pady=(4, 16), sticky="ew")
         btn_row.grid_columnconfigure((0, 1), weight=1)
 
         ctk.CTkButton(
@@ -184,36 +247,150 @@ class TurnTimeDialog(ctk.CTkToplevel):
             command=self._submit,
         ).grid(row=0, column=1, padx=(6, 0), sticky="ew")
 
-    def _on_preset_selected(self) -> None:
-        self.custom_entry.configure(state="disabled")
-        self.error_label.configure(text="")
-
-    def _on_custom_selected(self) -> None:
-        self.custom_entry.configure(state="normal")
-        self.custom_entry.focus_set()
-        self.error_label.configure(text="")
-
     def _submit(self) -> None:
-        choice = self.preset_var.get()
-        if choice == "custom":
-            raw = self.custom_entry.get().strip()
-            try:
-                turn_time = int(raw)
-            except ValueError:
-                self.error_label.configure(text="Vui lòng nhập số nguyên hợp lệ (0 hoặc 5–120).")
-                return
-        else:
-            turn_time = int(choice)
-
-        if not is_valid_turn_time(turn_time):
-            self.error_label.configure(
-                text="Thời gian lượt phải là 0 (không giới hạn) hoặc từ 5 đến 120 giây."
-            )
+        turn_time, err = self.turn_time_selector.get_turn_time()
+        if err is not None or turn_time is None:
+            self.error_label.configure(text=err or "")
             return
 
         cb = self.on_confirm
         self.close_safely()
         cb(turn_time)
+
+    def close_safely(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self._on_close_cb is not None:
+            self._on_close_cb(self)
+        try:
+            if self.winfo_exists():
+                self.destroy()
+        except Exception:
+            pass
+
+
+class PlayBotDialog(ctk.CTkToplevel):
+    """Modal dialog for choosing Bot AI difficulty (EASY/MEDIUM/HARD) and ``turn_time``."""
+
+    _DIFFICULTY_OPTIONS: list[tuple[str, str]] = [
+        (f"Dễ — BOT_EASY (ELO {BOT_EASY_ELO})", BOT_DIFFICULTY_EASY),
+        (f"Trung bình — BOT_MEDIUM (ELO {BOT_MEDIUM_ELO})", BOT_DIFFICULTY_MEDIUM),
+        (f"Khó — BOT_HARD (ELO {BOT_HARD_ELO})", BOT_DIFFICULTY_HARD),
+    ]
+
+    def __init__(
+        self,
+        master: ctk.CTkBaseClass,
+        *,
+        on_confirm: Callable[[str, int], None],
+        on_close: Callable[[PlayBotDialog], None] | None = None,
+    ) -> None:
+        super().__init__(master)
+        self.on_confirm = on_confirm
+        self._on_close_cb = on_close
+        self._closed = False
+
+        self.title("Đấu với Bot AI")
+        self.resizable(False, False)
+        self.transient(master.winfo_toplevel())
+        _center_toplevel(self, master, 430, 520)
+        self.protocol("WM_DELETE_WINDOW", self.close_safely)
+
+        self.grid_columnconfigure(0, weight=1)
+        container = ctk.CTkFrame(self, corner_radius=12)
+        container.grid(row=0, column=0, padx=18, pady=18, sticky="nsew")
+        container.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            container,
+            text="Đấu với Bot AI",
+            font=ctk.CTkFont(size=18, weight="bold"),
+        ).grid(row=0, column=0, padx=18, pady=(16, 4), sticky="w")
+
+        ctk.CTkLabel(
+            container,
+            text="Đấu với Bot có thể được cộng ELO theo kết quả và chênh lệch ELO; không bị trừ ELO.",
+            font=ctk.CTkFont(size=12),
+            text_color="#93C5FD",
+            wraplength=360,
+            justify="left",
+        ).grid(row=1, column=0, padx=18, pady=(0, 10), sticky="w")
+
+        ctk.CTkLabel(
+            container,
+            text="Chọn độ khó Bot:",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).grid(row=2, column=0, padx=18, pady=(0, 4), sticky="w")
+
+        self.difficulty_var = ctk.StringVar(value=BOT_DIFFICULTY_MEDIUM)
+        for idx, (label, diff_code) in enumerate(self._DIFFICULTY_OPTIONS, start=3):
+            ctk.CTkRadioButton(
+                container,
+                text=label,
+                variable=self.difficulty_var,
+                value=diff_code,
+                command=lambda: self.error_label.configure(text=""),
+            ).grid(row=idx, column=0, padx=22, pady=3, sticky="w")
+
+        ctk.CTkLabel(
+            container,
+            text="Thời gian mỗi lượt:",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).grid(row=6, column=0, padx=18, pady=(10, 4), sticky="w")
+
+        self.turn_time_selector = _TurnTimeSelector(
+            container,
+            on_change=lambda: self.error_label.configure(text=""),
+            on_submit=self._submit,
+        )
+        self.turn_time_selector.grid(row=7, column=0, padx=18, pady=(0, 4), sticky="ew")
+
+        self.error_label = ctk.CTkLabel(
+            container,
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color="#F87171",
+            wraplength=360,
+            justify="left",
+        )
+        self.error_label.grid(row=8, column=0, padx=18, pady=(4, 6), sticky="w")
+
+        btn_row = ctk.CTkFrame(container, fg_color="transparent")
+        btn_row.grid(row=9, column=0, padx=18, pady=(4, 16), sticky="ew")
+        btn_row.grid_columnconfigure((0, 1), weight=1)
+
+        ctk.CTkButton(
+            btn_row,
+            text="Hủy",
+            fg_color="transparent",
+            border_width=1,
+            command=self.close_safely,
+        ).grid(row=0, column=0, padx=(0, 6), sticky="ew")
+
+        self.confirm_btn = ctk.CTkButton(
+            btn_row,
+            text="Bắt đầu đấu",
+            fg_color="#7C3AED",
+            hover_color="#6D28D9",
+            font=ctk.CTkFont(weight="bold"),
+            command=self._submit,
+        )
+        self.confirm_btn.grid(row=0, column=1, padx=(6, 0), sticky="ew")
+
+    def _submit(self) -> None:
+        turn_time, err = self.turn_time_selector.get_turn_time()
+        if err is not None or turn_time is None:
+            self.error_label.configure(text=err or "")
+            return
+        difficulty = self.difficulty_var.get()
+        if difficulty not in BOT_USERS:
+            self.error_label.configure(text="Vui lòng chọn độ khó Bot hợp lệ.")
+            return
+
+        cb = self.on_confirm
+        self.close_safely()
+        cb(difficulty, turn_time)
 
     def close_safely(self) -> None:
         if self._closed:
@@ -881,6 +1058,8 @@ class LobbyFrame(ctk.CTkFrame):
         self.port: int = DEFAULT_PORT
 
         self._local_status: str = STATUS_IDLE
+        self._match_search_state = "idle"
+        self._match_search_generation = 0
         self._current_room_id: int | None = None
         self._current_room_turn_time: int = DEFAULT_TURN_TIME_SEC
         self._outgoing_target: str | None = None
@@ -925,6 +1104,20 @@ class LobbyFrame(ctk.CTkFrame):
 
         header_btns = ctk.CTkFrame(header, fg_color="transparent")
         header_btns.grid(row=0, column=1, padx=16, pady=12, sticky="e")
+
+        self.play_bot_btn = ctk.CTkButton(
+            header_btns,
+            text="Đấu với Bot",
+            width=112,
+            height=34,
+            fg_color="#7C3AED",
+            hover_color="#6D28D9",
+            command=self._open_play_bot_dialog,
+        )
+        self.play_bot_btn.pack(side="left", padx=(0, 8))
+
+        self.find_match_btn = ctk.CTkButton(header_btns, text="Tìm trận ELO", width=112, height=34, command=self._send_find_match)
+        self.find_match_btn.pack(side="left", padx=(0, 8))
 
         self.profile_btn = ctk.CTkButton(
             header_btns,
@@ -1021,6 +1214,13 @@ class LobbyFrame(ctk.CTkFrame):
         )
         self.challenge_banner_label.grid(row=0, column=0, padx=14, pady=10, sticky="w")
 
+        self.match_search_banner = ctk.CTkFrame(self.banner_container, corner_radius=10, fg_color="#064E3B")
+        self.match_search_banner.grid_columnconfigure(0, weight=1)
+        self.match_search_label = ctk.CTkLabel(self.match_search_banner, text="Đang tìm đối thủ theo ELO…")
+        self.match_search_label.grid(row=0, column=0, padx=14, pady=10, sticky="w")
+        self.cancel_match_btn = ctk.CTkButton(self.match_search_banner, text="Hủy tìm", width=100, command=self._send_cancel_match)
+        self.cancel_match_btn.grid(row=0, column=1, padx=14, pady=8, sticky="e")
+
         # 4. Main 2-column area
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.grid(row=3, column=0, padx=18, pady=(2, 16), sticky="nsew")
@@ -1114,6 +1314,7 @@ class LobbyFrame(ctk.CTkFrame):
         self.host = host
         self.port = port
         self._local_status = STATUS_IDLE
+        self._reset_match_search()
         self._current_room_id = None
         self._outgoing_target = None
         self._outgoing_remaining = 0
@@ -1134,6 +1335,7 @@ class LobbyFrame(ctk.CTkFrame):
 
     def cleanup(self) -> None:
         """Cancel all pending UI timers and close all open modal dialogs."""
+        self._reset_match_search()
         if self._outgoing_after_id is not None:
             try:
                 self.after_cancel(self._outgoing_after_id)
@@ -1176,6 +1378,12 @@ class LobbyFrame(ctk.CTkFrame):
         )
 
     def _update_banners(self) -> None:
+        if self._match_search_state != "idle":
+            self.match_search_label.configure(text="Đang hủy tìm trận…" if self._match_search_state == "cancelling" else "Đang tìm đối thủ theo ELO…")
+            self.cancel_match_btn.configure(state="normal" if self._match_search_state == "searching" else "disabled")
+            self.match_search_banner.grid(row=2, column=0, pady=(0, 6), sticky="ew")
+        else:
+            self.match_search_banner.grid_forget()
         if self._current_room_id is not None:
             self.room_banner_label.configure(
                 text=(
@@ -1198,8 +1406,70 @@ class LobbyFrame(ctk.CTkFrame):
         else:
             self.challenge_banner.grid_forget()
 
-        can_create = self._local_status == STATUS_IDLE
+        can_create = self._can_start_lobby_action()
         self.create_room_btn.configure(state="normal" if can_create else "disabled")
+        self.play_bot_btn.configure(state="normal" if can_create else "disabled")
+        self.find_match_btn.configure(state="normal" if can_create and self._outgoing_target is None else "disabled")
+
+    def _can_start_lobby_action(self) -> bool:
+        return self._local_status == STATUS_IDLE and self._match_search_state == "idle"
+
+    def _reset_match_search(self) -> None:
+        self._match_search_generation += 1
+        self._match_search_state = "idle"
+
+    def _render_match_search(self) -> None:
+        self._update_banners()
+        self._render_players()
+        self._render_rooms()
+
+    def _send_find_match(self) -> None:
+        if not self.app.client.connected or not self._can_start_lobby_action() or self._outgoing_target is not None:
+            return
+        self._match_search_generation += 1
+        generation = self._match_search_generation
+        self._match_search_state = "starting"
+        self._render_match_search()
+        try:
+            self.app.client.send_command(CMD_FIND_MATCH, on_ok=lambda _m: self._on_find_match_ok(generation), on_err=lambda m: self._on_match_search_err(generation, m))
+        except ConnectionError as exc:
+            self._on_match_search_err(generation, {"reason": str(exc)})
+
+    def _on_find_match_ok(self, generation: int) -> None:
+        if generation != self._match_search_generation or self._match_search_state != "starting":
+            return
+        self._match_search_state = "searching"
+        for dialog in list(self._incoming_dialogs.values()):
+            dialog.close_safely()
+        self._set_outgoing_challenge(None)
+        self._render_match_search()
+
+    def _on_match_search_err(self, generation: int, msg: dict[str, Any]) -> None:
+        if generation != self._match_search_generation:
+            return
+        if self._match_search_state == "cancelling":
+            self._match_search_state = "searching"
+        else:
+            self._match_search_state = "idle"
+        self._render_match_search()
+        self.show_notice(format_error_message(msg.get("code"), msg.get("reason")), color="#F87171")
+
+    def _send_cancel_match(self) -> None:
+        if self._match_search_state != "searching" or not self.app.client.connected:
+            return
+        self._match_search_state = "cancelling"
+        generation = self._match_search_generation
+        self._render_match_search()
+        try:
+            self.app.client.send_command(CMD_CANCEL_MATCH, on_ok=lambda _m: self._on_cancel_match_ok(generation), on_err=lambda m: self._on_match_search_err(generation, m))
+        except ConnectionError as exc:
+            self._on_match_search_err(generation, {"reason": str(exc)})
+
+    def _on_cancel_match_ok(self, generation: int) -> None:
+        if generation != self._match_search_generation or self._match_search_state != "cancelling":
+            return
+        self._reset_match_search()
+        self._render_match_search()
 
     def show_notice(self, message: str, *, color: str = "#93C5FD", duration_ms: int = 5000) -> None:
         if self._notice_after_id is not None:
@@ -1269,7 +1539,7 @@ class LobbyFrame(ctk.CTkFrame):
             return
 
         can_challenge_anyone = (
-            self._local_status == STATUS_IDLE and self._outgoing_target is None
+            self._can_start_lobby_action() and self._outgoing_target is None
         )
 
         for idx, p in enumerate(sorted_players):
@@ -1367,7 +1637,7 @@ class LobbyFrame(ctk.CTkFrame):
             ).pack(anchor="w")
 
             can_join = (
-                self._local_status == STATUS_IDLE
+                self._can_start_lobby_action()
                 and status == ROOM_STATUS_WAITING
                 and players < 2
                 and host != self.username
@@ -1473,8 +1743,35 @@ class LobbyFrame(ctk.CTkFrame):
                 ),
             )
 
+    def _open_play_bot_dialog(self) -> None:
+        if not self._can_start_lobby_action():
+            return
+        dlg = PlayBotDialog(
+            self,
+            on_confirm=self._send_play_bot,
+            on_close=self._unregister_modal,
+        )
+        self._register_modal(dlg)
+
+    def _send_play_bot(self, difficulty: str, turn_time: int) -> None:
+        if not self.app.client.connected or not self._can_start_lobby_action():
+            return
+        try:
+            self.app.client.send_command(
+                CMD_PLAY_BOT,
+                {"difficulty": difficulty, "turn_time": turn_time},
+                on_ok=lambda _m: self._on_play_bot_ok(difficulty),
+                on_err=self._on_command_err,
+            )
+        except ConnectionError as exc:
+            self.show_notice(f"Lỗi bắt đầu đấu với Bot: {exc}", color="#F87171")
+
+    def _on_play_bot_ok(self, difficulty: str) -> None:
+        bot_name = BOT_USERS.get(difficulty, difficulty)
+        self.show_notice(f"Đang bắt đầu ván đấu với {bot_name}...", color="#34D399")
+
     def _open_create_room_dialog(self) -> None:
-        if self._local_status != STATUS_IDLE:
+        if not self._can_start_lobby_action():
             return
         dlg = TurnTimeDialog(
             self,
@@ -1487,7 +1784,7 @@ class LobbyFrame(ctk.CTkFrame):
         self._register_modal(dlg)
 
     def _send_create_room(self, turn_time: int) -> None:
-        if not self.app.client.connected:
+        if not self.app.client.connected or not self._can_start_lobby_action():
             return
         try:
             self.app.client.send_command(
@@ -1517,7 +1814,7 @@ class LobbyFrame(ctk.CTkFrame):
         )
 
     def _send_join_room(self, room_id: int) -> None:
-        if not self.app.client.connected:
+        if not self.app.client.connected or not self._can_start_lobby_action():
             return
         try:
             self.app.client.send_command(
@@ -1559,7 +1856,7 @@ class LobbyFrame(ctk.CTkFrame):
         self.show_notice("Đã rời phòng chờ.", color="#93C5FD")
 
     def _open_challenge_dialog(self, target_user: str) -> None:
-        if self._local_status != STATUS_IDLE or self._outgoing_target is not None:
+        if not self._can_start_lobby_action() or self._outgoing_target is not None:
             return
         dlg = TurnTimeDialog(
             self,
@@ -1572,7 +1869,7 @@ class LobbyFrame(ctk.CTkFrame):
         self._register_modal(dlg)
 
     def _send_challenge(self, target_user: str, turn_time: int) -> None:
-        if not self.app.client.connected:
+        if not self.app.client.connected or not self._can_start_lobby_action():
             return
         try:
             self.app.client.send_command(
@@ -1610,7 +1907,9 @@ class LobbyFrame(ctk.CTkFrame):
         self._on_command_err(msg)
 
     def _send_accept_challenge(self, challenger: str) -> None:
-        if not self.app.client.connected:
+        # The lobby may still show IN_GAME while the finished board/replay is open.
+        # Receiving CHALLENGED proves the server has already returned us to IDLE.
+        if not self.app.client.connected or self._match_search_state != "idle":
             self._close_incoming_dialog(challenger)
             return
         try:
@@ -1719,6 +2018,8 @@ class LobbyFrame(ctk.CTkFrame):
             self.refresh_rooms()
 
     def _handle_incoming_challenge(self, msg: dict[str, Any]) -> None:
+        if self._match_search_state != "idle":
+            return
         challenger = msg.get("from")
         if not isinstance(challenger, str) or not challenger:
             return
@@ -1737,6 +2038,7 @@ class LobbyFrame(ctk.CTkFrame):
 
     def sync_state_for_game_start(self) -> None:
         """Synchronize lobby state when entering a match from any screen."""
+        self._reset_match_search()
         self._current_room_id = None
         self._local_status = STATUS_IN_GAME
         self._set_outgoing_challenge(None)
@@ -1759,6 +2061,7 @@ class LobbyFrame(ctk.CTkFrame):
 
     def return_from_match(self, new_elo: int | None = None) -> None:
         """Restore IDLE lobby state after returning from BoardFrame."""
+        self._reset_match_search()
         self._current_room_id = None
         self._local_status = STATUS_IDLE
         self._set_outgoing_challenge(None)

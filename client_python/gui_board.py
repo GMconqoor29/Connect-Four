@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tkinter as tk
+import time
 from tkinter import messagebox
 from typing import Any, Callable
 
@@ -18,9 +19,13 @@ from protocol_const import (
     CMD_DRAW_DECLINE,
     CMD_DRAW_OFFER,
     CMD_MOVE,
+    CMD_PAUSE_ACCEPT,
+    CMD_PAUSE_DECLINE,
+    CMD_PAUSE_OFFER,
     CMD_REMATCH,
     CMD_REMATCH_DECLINE,
     CMD_RESIGN,
+    CMD_RESUME,
     CMD_SYNC,
     COLOR_RED,
     COLOR_YELLOW,
@@ -33,6 +38,10 @@ from protocol_const import (
     EVT_GAME_OVER,
     EVT_GAME_START,
     EVT_OPP_MOVE,
+    EVT_PAUSED,
+    EVT_PAUSE_DECLINED,
+    EVT_PAUSE_OFFERED,
+    EVT_RESUMED,
     EVT_REMATCH_DECLINED,
     EVT_REMATCH_OFFERED,
     REASON_BOARD_FULL,
@@ -48,6 +57,7 @@ from protocol_const import (
     is_bot_user,
     opposite_color,
 )
+from turn_clock import TurnClock
 
 _REASON_TEXT: dict[str, str] = {
     REASON_CONNECT4: "Đủ 4 quân liên tiếp",
@@ -557,6 +567,13 @@ class BoardFrame(ctk.CTkFrame):
         self.current_turn: str = COLOR_RED
         self.turn_time: int = DEFAULT_TURN_TIME_SEC
         self.remaining_sec: int = DEFAULT_TURN_TIME_SEC
+        self._turn_clock = TurnClock()
+        self._is_paused = False
+        self._pause_offered_by_me = False
+        self._pause_request_in_flight = False
+        self._pause_dialog: ctk.CTkToplevel | None = None
+        self._pause_deadline: float | None = None
+        self._pause_overlay_after: str | None = None
         self.game_over: bool = False
 
         self.grid_state: list[list[str]] = [
@@ -680,6 +697,12 @@ class BoardFrame(ctk.CTkFrame):
         self.canvas.bind("<Leave>", self._on_canvas_leave)
         self.canvas.bind("<Button-1>", self._on_canvas_click)
 
+        self.pause_overlay = ctk.CTkFrame(board_container, corner_radius=14, fg_color="#172554")
+        self.pause_overlay_label = ctk.CTkLabel(self.pause_overlay, text="Ván đấu đang tạm dừng", font=ctk.CTkFont(size=18, weight="bold"))
+        self.pause_overlay_label.pack(padx=28, pady=(18, 8))
+        self.resume_btn = ctk.CTkButton(self.pause_overlay, text="Tiếp tục", command=self.request_resume)
+        self.resume_btn.pack(pady=(0, 18))
+
         # 3) Bottom notice & controls bar (extensible for M4/M5)
         footer = ctk.CTkFrame(self, corner_radius=12)
         footer.grid(row=2, column=0, padx=16, pady=(6, 14), sticky="ew")
@@ -713,6 +736,9 @@ class BoardFrame(ctk.CTkFrame):
             command=self.request_draw_offer,
         )
         self.draw_btn.pack(side="left", padx=6)
+
+        self.pause_btn = ctk.CTkButton(self.controls_frame, text="Tạm dừng", width=100, command=self.request_pause_offer)
+        self.pause_btn.pack(side="left", padx=6)
 
         self.resign_btn = ctk.CTkButton(
             self.controls_frame,
@@ -781,6 +807,9 @@ class BoardFrame(ctk.CTkFrame):
         self.turn_time = int(game_start_msg.get("turn_time", DEFAULT_TURN_TIME_SEC))
         self.remaining_sec = self.turn_time
         self.game_over = False
+        self._is_paused = False
+        self._pause_offered_by_me = False
+        self._pause_request_in_flight = False
 
         self.grid_state = [["" for _ in range(BOARD_COLS)] for _ in range(BOARD_ROWS)]
         self.last_move = None
@@ -806,6 +835,7 @@ class BoardFrame(ctk.CTkFrame):
     def cleanup(self) -> None:
         """Cancel active timers/animations and close any open dialogs."""
         self._stop_turn_timer()
+        self._clear_pause_ui()
         self._cancel_animation(commit=False)
         if self._draw_dialog is not None:
             self._draw_dialog.close_safely()
@@ -829,6 +859,7 @@ class BoardFrame(ctk.CTkFrame):
         if self.game_over:
             self.sync_btn.configure(state="disabled")
             self.draw_btn.configure(state="disabled")
+            self.pause_btn.configure(state="disabled")
             self.resign_btn.configure(state="disabled")
             self.replay_btn.configure(state="normal")
             self.return_lobby_btn.configure(state="normal")
@@ -845,8 +876,9 @@ class BoardFrame(ctk.CTkFrame):
             self.sync_btn.configure(state="normal")
             self.resign_btn.configure(state="normal")
             self.draw_btn.configure(
-                state="disabled" if (is_bot or self._draw_offered_by_me) else "normal"
+                state="disabled" if (is_bot or self._draw_offered_by_me or self._is_paused) else "normal"
             )
+            self.pause_btn.configure(state="disabled" if (self._is_paused or self._pause_offered_by_me or self._pause_request_in_flight) else "normal")
             self.rematch_btn.configure(text="Đấu lại", state="disabled")
             self.replay_btn.configure(state="disabled")
             self.return_lobby_btn.configure(state="disabled")
@@ -892,6 +924,9 @@ class BoardFrame(ctk.CTkFrame):
         self._render_timer_label()
 
     def _render_timer_label(self) -> None:
+        remaining = self._turn_clock.remaining_seconds()
+        if remaining is not None:
+            self.remaining_sec = remaining
         if self.turn_time <= 0:
             self.timer_label.configure(text="Không giới hạn", text_color="#93C5FD")
             return
@@ -915,19 +950,17 @@ class BoardFrame(ctk.CTkFrame):
 
     def _start_turn_timer(self) -> None:
         self._stop_turn_timer()
+        self._turn_clock.reset(self.turn_time)
         if self.turn_time <= 0 or self.game_over:
             self._render_timer_label()
             return
-        self.remaining_sec = self.turn_time
         self._render_timer_label()
         self._timer_id = self.after(1000, self._tick_turn_timer)
 
     def _tick_turn_timer(self) -> None:
         self._timer_id = None
-        if self.game_over or self.turn_time <= 0 or not self.winfo_exists():
+        if self.game_over or self._is_paused or self.turn_time <= 0 or not self.winfo_exists():
             return
-        if self.remaining_sec > 0:
-            self.remaining_sec -= 1
         self._render_timer_label()
         if self.remaining_sec > 0:
             self._timer_id = self.after(1000, self._tick_turn_timer)
@@ -972,6 +1005,7 @@ class BoardFrame(ctk.CTkFrame):
         # Hover column highlight + preview disc
         can_interact = (
             not self.game_over
+            and not self._is_paused
             and self.current_turn == self.my_color
             and not self._move_in_flight
         )
@@ -1105,6 +1139,8 @@ class BoardFrame(ctk.CTkFrame):
         """Send ``CMD_MOVE`` if local pre-checks pass. Does not mutate grid until server OK."""
         if self.game_over:
             return False
+        if self._is_paused:
+            return False
         if self.current_turn != self.my_color:
             self._set_notice("Chưa đến lượt của bạn.", color="#FBBF24")
             return False
@@ -1143,7 +1179,145 @@ class BoardFrame(ctk.CTkFrame):
             self._draw_dialog = None
         self._refresh_controls_state()
 
+    def _cancel_pause_offer(self) -> None:
+        self._pause_offered_by_me = False
+        self._close_pause_dialog()
+        self._refresh_controls_state()
+
+    def _close_pause_dialog(self) -> None:
+        dialog = self._pause_dialog
+        self._pause_dialog = None
+        if dialog is None:
+            return
+        try:
+            if dialog.winfo_exists():
+                dialog.destroy()
+        except tk.TclError:
+            pass
+
+    def _clear_pause_ui(self) -> None:
+        self._cancel_pause_offer()
+        self._is_paused = False
+        self._pause_request_in_flight = False
+        self._pause_deadline = None
+        if self._pause_overlay_after is not None:
+            self.after_cancel(self._pause_overlay_after)
+            self._pause_overlay_after = None
+        self.pause_overlay.place_forget()
+
+    def _pause_error(self, msg: dict[str, Any]) -> None:
+        self._pause_request_in_flight = False
+        self._cancel_pause_offer()
+        self._refresh_controls_state()
+        self._set_notice(format_error_message(msg.get("code"), msg.get("reason")), color="#F87171")
+
+    def request_pause_offer(self) -> None:
+        if self.game_over or self._is_paused or self._pause_offered_by_me or self._pause_request_in_flight or not self.app.client.connected:
+            return
+        self._pause_request_in_flight = True
+        self._refresh_controls_state()
+        try:
+            self.app.client.send_command(CMD_PAUSE_OFFER, on_ok=self._on_pause_offer_ok, on_err=self._pause_error)
+        except ConnectionError as exc:
+            self._pause_error({"reason": str(exc)})
+
+    def _on_pause_offer_ok(self, _msg: dict[str, Any]) -> None:
+        self._pause_request_in_flight = False
+        if not self.game_over and not self._is_paused:
+            self._pause_offered_by_me = True
+            self._set_notice("Đang chờ đối thủ đồng ý tạm dừng.")
+        self._refresh_controls_state()
+
+    def _show_pause_offer(self) -> None:
+        if self.game_over or self._is_paused:
+            return
+        self._cancel_pause_offer()
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Đề nghị tạm dừng")
+        dialog.transient(self.winfo_toplevel())
+        ctk.CTkLabel(dialog, text=f"{self.opponent_username} muốn tạm dừng ván đấu?", font=ctk.CTkFont(size=15)).pack(padx=22, pady=(20, 12))
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.pack(padx=20, pady=(0, 20))
+        ctk.CTkButton(buttons, text="Đồng ý", command=lambda: self._reply_pause(CMD_PAUSE_ACCEPT)).pack(side="left", padx=5)
+        ctk.CTkButton(buttons, text="Từ chối", command=lambda: self._reply_pause(CMD_PAUSE_DECLINE)).pack(side="left", padx=5)
+        dialog.protocol("WM_DELETE_WINDOW", lambda: self._reply_pause(CMD_PAUSE_DECLINE))
+        self._pause_dialog = dialog
+
+    def _reply_pause(self, command: str) -> None:
+        if self._pause_dialog is None or self._pause_request_in_flight or not self.app.client.connected:
+            return
+        self._pause_request_in_flight = True
+        try:
+            self.app.client.send_command(command, on_ok=lambda _m: self._pause_reply_ok(), on_err=self._pause_error)
+        except ConnectionError as exc:
+            self._pause_error({"reason": str(exc)})
+
+    def _pause_reply_ok(self) -> None:
+        self._pause_request_in_flight = False
+        self._close_pause_dialog()
+
+    def _handle_paused(self) -> None:
+        if self.game_over or self._is_paused:
+            return
+        self._cancel_pause_offer()
+        self._is_paused = True
+        self._turn_clock.freeze()
+        self._stop_turn_timer()
+        self._pause_deadline = time.monotonic() + 60
+        if self._draw_dialog is not None:
+            self._draw_dialog.close_safely()
+            self._draw_dialog = None
+        self.pause_overlay.place(relx=0.5, rely=0.5, anchor="center")
+        self.pause_overlay.lift()
+        self._tick_pause_overlay()
+        self._render_timer_label()
+        self._refresh_controls_state()
+        self._draw_board()
+
+    def _tick_pause_overlay(self) -> None:
+        self._pause_overlay_after = None
+        if not self._is_paused or self._pause_deadline is None:
+            return
+        remaining = max(0, int(self._pause_deadline - time.monotonic() + 0.999))
+        self.pause_overlay_label.configure(text=f"Ván đấu đang tạm dừng — {remaining}s" if remaining else "Đang chờ máy chủ tiếp tục…")
+        if remaining:
+            self._pause_overlay_after = self.after(250, self._tick_pause_overlay)
+
+    def request_resume(self) -> None:
+        if not self._is_paused or self._pause_request_in_flight or not self.app.client.connected:
+            return
+        self._pause_request_in_flight = True
+        self.resume_btn.configure(state="disabled")
+        try:
+            self.app.client.send_command(CMD_RESUME, on_ok=lambda _m: None, on_err=self._resume_error)
+        except ConnectionError as exc:
+            self._resume_error({"reason": str(exc)})
+
+    def _resume_error(self, msg: dict[str, Any]) -> None:
+        self._pause_request_in_flight = False
+        self.resume_btn.configure(state="normal")
+        self._set_notice(format_error_message(msg.get("code"), msg.get("reason")), color="#F87171")
+
+    def _handle_resumed(self) -> None:
+        if not self._is_paused:
+            return
+        self._is_paused = False
+        self._pause_request_in_flight = False
+        self._pause_deadline = None
+        if self._pause_overlay_after is not None:
+            self.after_cancel(self._pause_overlay_after)
+            self._pause_overlay_after = None
+        self.pause_overlay.place_forget()
+        self.resume_btn.configure(state="normal")
+        self._turn_clock.resume()
+        self._render_timer_label()
+        if self.turn_time > 0:
+            self._timer_id = self.after(1000, self._tick_turn_timer)
+        self._refresh_controls_state()
+        self._draw_board()
+
     def _on_move_ok(self, msg: dict[str, Any]) -> None:
+        self._cancel_pause_offer()
         self._move_in_flight = False
         col = msg.get("col")
         row = msg.get("row")
@@ -1221,6 +1395,7 @@ class BoardFrame(ctk.CTkFrame):
         """Send ``CMD_DRAW_OFFER`` to opponent."""
         if (
             self.game_over
+            or self._is_paused
             or is_bot_user(self.opponent_username)
             or self._draw_offered_by_me
             or not self.app.client.connected
@@ -1404,6 +1579,17 @@ class BoardFrame(ctk.CTkFrame):
             self._draw_offered_by_me = False
             self._refresh_controls_state()
             self._set_notice(f"{self.opponent_username} đã từ chối xin hòa.", color="#FBBF24")
+        elif evt == EVT_PAUSE_OFFERED:
+            self._show_pause_offer()
+        elif evt == EVT_PAUSED:
+            self._handle_paused()
+        elif evt == EVT_RESUMED:
+            self._handle_resumed()
+        elif evt == EVT_PAUSE_DECLINED:
+            self._pause_offered_by_me = False
+            self._pause_request_in_flight = False
+            self._refresh_controls_state()
+            self._set_notice("Đối thủ đã từ chối tạm dừng.", color="#FBBF24")
         elif evt == EVT_REMATCH_OFFERED:
             self._handle_rematch_offered()
         elif evt == EVT_REMATCH_DECLINED:
@@ -1481,6 +1667,7 @@ class BoardFrame(ctk.CTkFrame):
         if not isinstance(col, int) or not isinstance(row, int):
             return
         self._clear_draw_offer_state()
+        self._cancel_pause_offer()
         self._apply_piece(col, row, self.opp_color, animate=True)
         if not self.game_over:
             self.current_turn = self.my_color
@@ -1490,6 +1677,7 @@ class BoardFrame(ctk.CTkFrame):
 
     def _handle_game_over(self, msg: dict[str, Any]) -> None:
         self.game_over = True
+        self._clear_pause_ui()
         self._move_in_flight = False
         self._draw_offered_by_me = False
         if self._draw_dialog is not None:
