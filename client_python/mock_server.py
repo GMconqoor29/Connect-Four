@@ -305,6 +305,7 @@ class MockState:
         self.finished_games: dict[int, MockFinishedGame] = {}
         self.finished_order: list[int] = []
         self.rematch_states: dict[str, MockRematchState] = {}
+        self.rematch_offline_peers: dict[str, str] = {}
 
     def build_status_broadcasts_locked(
         self,
@@ -413,6 +414,8 @@ class MockState:
         self.user_match[yellow_user] = game_id
         self.rematch_states.pop(red_user, None)
         self.rematch_states.pop(yellow_user, None)
+        self.rematch_offline_peers.pop(red_user, None)
+        self.rematch_offline_peers.pop(yellow_user, None)
         self.active_sessions[red_user] = STATUS_IN_GAME
         self.active_sessions[yellow_user] = STATUS_IN_GAME
 
@@ -537,6 +540,8 @@ class MockState:
         both_online = (
             match.red in self.active_sessions and match.yellow in self.active_sessions
         )
+        self.rematch_offline_peers.pop(match.red, None)
+        self.rematch_offline_peers.pop(match.yellow, None)
         if both_online:
             self.rematch_states[match.red] = MockRematchState(
                 last_opponent=match.yellow,
@@ -578,20 +583,24 @@ class MockState:
         return deliveries
 
     def invalidate_rematch_locked(self, username: str) -> list[tuple[MockHandler, dict[str, Any]]]:
-        """Invalidate rematch when ``username`` leaves IDLE; notify peer if offered (#29)."""
+        """Invalidate rematch for both players when ``username`` leaves IDLE (#17, #29)."""
         deliveries: list[tuple[MockHandler, dict[str, Any]]] = []
+        self.rematch_offline_peers.pop(username, None)
         state = self.rematch_states.pop(username, None)
         if state is None:
             return deliveries
         peer = state.last_opponent
         peer_state = self.rematch_states.get(peer)
-        if peer_state is not None and peer_state.last_opponent == username and peer_state.offered:
+        if peer_state is not None and peer_state.last_opponent == username:
             self.rematch_states.pop(peer, None)
-            peer_handler = self.handlers.get(peer)
-            if peer_handler is not None:
-                deliveries.append(
-                    (peer_handler, {"type": EVT_REMATCH_DECLINED, "user": username})
-                )
+            if peer_state.offered or state.offered:
+                peer_handler = self.handlers.get(peer)
+                if peer_handler is not None:
+                    deliveries.append(
+                        (peer_handler, {"type": EVT_REMATCH_DECLINED, "user": username})
+                    )
+            elif username not in self.active_sessions:
+                self.rematch_offline_peers[peer] = username
         return deliveries
 
     def sweep_timed_out_matches_locked(
@@ -1432,12 +1441,15 @@ class MockHandler(socketserver.BaseRequestHandler):
 
         with self.state.lock:
             my_state = self.state.rematch_states.get(sender)
-            if (
-                self.state.active_sessions.get(sender) != STATUS_IDLE
-                or my_state is None
-                or not my_state.available
-                or my_state.offered
-            ):
+            if self.state.active_sessions.get(sender) != STATUS_IDLE:
+                error_code = ERR_INVALID_STATE
+            elif my_state is None:
+                offline_opp = self.state.rematch_offline_peers.pop(sender, None)
+                if offline_opp is not None and offline_opp not in self.state.active_sessions:
+                    error_code = ERR_PLAYER_NOT_FOUND
+                else:
+                    error_code = ERR_INVALID_STATE
+            elif not my_state.available or my_state.offered:
                 error_code = ERR_INVALID_STATE
             else:
                 opp = my_state.last_opponent
