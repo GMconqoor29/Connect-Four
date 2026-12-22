@@ -22,7 +22,7 @@ class AuthFrame(ctk.CTkFrame):
 
     MODE_LOGIN = "Đăng nhập"
     MODE_REGISTER = "Đăng ký"
-    SHOW_SERVER_FIELDS = False
+    SHOW_SERVER_FIELDS = True
 
     def __init__(
         self,
