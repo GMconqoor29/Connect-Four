@@ -45,12 +45,12 @@ class ConnectFourApp(ctk.CTk):
 
     POLL_INTERVAL_MS = 50
 
-    def __init__(self) -> None:
+    def __init__(self, *, show_server_fields: bool = False) -> None:
         super().__init__()
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 
-        self.title("Connect Four Online — Nhóm 11")
+        self.title("Connect Four Online — Group 10")
         self.geometry("1040x680")
         self.minsize(880, 580)
 
@@ -68,7 +68,12 @@ class ConnectFourApp(ctk.CTk):
         self.grid_rowconfigure(0, weight=1)
 
         self.frames: dict[str, ctk.CTkFrame] = {
-            "auth": AuthFrame(self, app=self, on_login_success=self.on_login_success),
+            "auth": AuthFrame(
+                self,
+                app=self,
+                on_login_success=self.on_login_success,
+                show_server_fields=show_server_fields,
+            ),
             "lobby": LobbyFrame(self, app=self),
             "board": BoardFrame(self, app=self),
             "replay": ReplayFrame(self, app=self),

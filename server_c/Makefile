@@ -1,5 +1,5 @@
 # ============================================================================
-# Connect Four Online - C Server Makefile (Group 11 - Protocol v2.1)
+# Connect Four Online - C Server Makefile (Group 10 - Protocol v2.1)
 # ============================================================================
 
 CC       := gcc

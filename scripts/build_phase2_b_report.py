@@ -149,7 +149,7 @@ def report():
     def img(name,w=7.0):d.add_picture(str(FIG/(name+'.png')),width=Inches(w))
     def page():d.add_page_break()
     d.add_heading('Thiết kế hệ thống Phase 2 phần B',0)
-    p('Connect Four Online • Nhóm 11 • Nguyễn Đức Hoàng 20235938 • 29/11/2026')
+    p('Connect Four Online • Nhóm 10 • Nguyễn Đức Hoàng 20235938 • 29/11/2026')
     p('Phần này trình bày hợp đồng module C, mô hình dữ liệu, vòng đời trận đấu và thuật toán thuộc trách nhiệm thành viên B. Prototype đã kiểm tra được 5 header, PostgreSQL thật, engine bàn cờ và ELO; tích hợp trận đấu đầy đủ thuộc giai đoạn tiếp theo.')
     heading('Mô hình dữ liệu PostgreSQL')
     img('05_erd')
@@ -186,8 +186,8 @@ def report():
     p('Giới hạn prototype: database.c, match.c, ai_bot.c và GUI chơi đầy đủ chưa triển khai. Server hiện dùng các hàm DB/auth và match giả lập trong lobby.c. PostgreSQL được kiểm tra độc lập bằng psql; chưa tuyên bố server đã tích hợp DB thật.')
     p('Nguồn nội bộ: PLAN.md mục 3.2; REPORT_2_PLAN.md mục 2.3–2.4; database/schema.sql; server_c/protocol.h; evidence/demo_transcript.txt. Sơ đồ PNG/SVG là bản tóm tắt; file Mermaid .mmd đi kèm giữ nguyên đặc tả đầy đủ.')
     d.save(OUT/'Phase2_B_Report.docx')
-    backup=BUILD/'Group11_before_phase2_b.docx'
-    if not backup.exists():backup.write_bytes((ROOT/'docs/reports/Group11.docx').read_bytes())
+    backup=BUILD/'Group10_before_phase2_b.docx'
+    if not backup.exists():backup.write_bytes((ROOT/'docs/reports/Group10.docx').read_bytes())
     combined=Document(backup)
     combined.add_section(WD_SECTION_START.NEW_PAGE)
     # Namespace appended report styles to preserve the original proposal formatting.
@@ -225,8 +225,8 @@ def report():
                     rid,_=combined.part.get_or_add_image(BytesIO(image_part.blob))
                     node.set(attr,rid)
         body.insert(len(body)-1,el)
-    combined.save(ROOT/'docs/reports/Group11.docx')
+    combined.save(ROOT/'docs/reports/Group10.docx')
 
 if __name__=='__main__':
     figures();report()
-    print('Built Phase2_B_Report.docx, appended Group11.docx and 6 SVG/PNG diagram pairs.')
+    print('Built Phase2_B_Report.docx, appended Group10.docx and 6 SVG/PNG diagram pairs.')

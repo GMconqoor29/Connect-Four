@@ -1,6 +1,6 @@
 # Đặc tả giao thức tầng ứng dụng: Connect Four Online (NDJSON)
 
-Nhóm 11. Phiên bản giao thức: **2.1** (chuẩn hóa thứ tự tạo ván với PostgreSQL, keep-alive từ lúc mở kết nối, thứ tự kiểm tra bảo mật `LOGIN`, và danh mục 32 trường hợp biên)
+Nhóm 10. Phiên bản giao thức: **2.1** (chuẩn hóa thứ tự tạo ván với PostgreSQL, keep-alive từ lúc mở kết nối, thứ tự kiểm tra bảo mật `LOGIN`, và danh mục 32 trường hợp biên)
 
 Tài liệu này là chuẩn chung giữa **server (C)** và **client (Python)**. Mọi thay đổi phải được cả nhóm đồng ý và cập nhật tại đây trước khi code.
 

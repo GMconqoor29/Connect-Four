@@ -1,4 +1,4 @@
-# Kế hoạch Chuẩn bị Báo cáo Tiến độ Lần 2 — Full System Design (Nhóm 11)
+# Kế hoạch Chuẩn bị Báo cáo Tiến độ Lần 2 — Full System Design (Nhóm 10)
 
 **Môn học:** Lập trình mạng (Network Programming — HUST)  
 **Đề tài:** Connect Four Online (NDJSON v2.1 over TCP)  
@@ -8,18 +8,18 @@
 
 ## 1. "Full Design" ở Báo cáo Tiến độ Lần 2 yêu cầu những gì?
 
-* **Báo cáo Lần 1 (`Connect-Four-Group-11.pdf`):** Mới dừng ở mức **Proposal / Ý tưởng (WHAT & WHY)** — giới thiệu luật chơi, danh sách tính năng dự kiến, công nghệ lựa chọn và 1 ví dụ JSON đơn giản.
+* **Báo cáo Lần 1 (`Connect-Four-Group-10.pdf`):** Mới dừng ở mức **Proposal / Ý tưởng (WHAT & WHY)** — giới thiệu luật chơi, danh sách tính năng dự kiến, công nghệ lựa chọn và 1 ví dụ JSON đơn giản.
 * **Báo cáo Lần 2 (Full System Design — HOW):** Đòi hỏi thiết kế kỹ thuật hoàn chỉnh từ tầng socket TCP, khung bản tin, máy trạng thái, cấu trúc RAM, lược đồ PostgreSQL cho tới từng màn hình UI — **chi tiết đến mức nhìn vào tài liệu là cả 3 thành viên code được ngay mà không phải tự suy đoán**.
 
 ### Bảng kiểm 8 Trụ cột Bắt buộc của Bản Full Design
 
 | # | Hạng mục Full Design | Nội dung giảng viên kiểm tra | Đã có sẵn | Việc cần làm thêm cho Báo cáo 2 | Phụ trách |
 |:-:|---|---|:-:|---|---|
-| **1** | **Kiến trúc Hệ thống & Cơ chế I/O Đồng thời** | • **Server C:** Đơn luồng `poll()`, socket `O_NONBLOCK`, `recv_buf[8192]` tách dòng `\n`, `send_buf` động bật/tắt `POLLOUT`, đồng hồ `CLOCK_MONOTONIC`, đóng trễ `conn->closing`.<br>• **Client Python:** Tách 2 luồng (`Main UI Thread` ↔ `queue.Queue` + `after(50ms)` ↔ `Daemon Reader Thread` + `Lock` ghi + `PING 15s`). | ✅ Đã chốt trong `PLAN.md` | Đưa sơ đồ vòng lặp `poll()` + buffer đọc/ghi (Mục 2.1 bên dưới) lên Slide & `Group11.docx` | **A (Hiếu)** |
+| **1** | **Kiến trúc Hệ thống & Cơ chế I/O Đồng thời** | • **Server C:** Đơn luồng `poll()`, socket `O_NONBLOCK`, `recv_buf[8192]` tách dòng `\n`, `send_buf` động bật/tắt `POLLOUT`, đồng hồ `CLOCK_MONOTONIC`, đóng trễ `conn->closing`.<br>• **Client Python:** Tách 2 luồng (`Main UI Thread` ↔ `queue.Queue` + `after(50ms)` ↔ `Daemon Reader Thread` + `Lock` ghi + `PING 15s`). | ✅ Đã chốt trong `PLAN.md` | Đưa sơ đồ vòng lặp `poll()` + buffer đọc/ghi (Mục 2.1 bên dưới) lên Slide & `Group10.docx` | **A (Hiếu)** |
 | **2** | **Đặc tả Giao thức Tầng Ứng dụng (Full Protocol)** | • Quy tắc framing NDJSON v2.1 (`<= 4096B`), phân biệt `OK`/`ERR` (echo `id`) với Push Event (không `id`).<br>• Đầy đủ **31 lệnh Client**, **17 sự kiện Server**, **22 mã lỗi (`100`..`500`)**. | ✅ **100%** (`protocol_ndjson.md`, `protocol.h`) | Tóm tắt thành bảng 6 nhóm lệnh + bảng mã lỗi đưa lên Slide; đính kèm đặc tả đầy đủ | **A (Hiếu)** |
-| **3** | **Máy Trạng thái (State Machine)** | • Sơ đồ chuyển trạng thái `CONNECTED` → `IDLE` ↔ `IN_ROOM` → `IN_GAME` → `IDLE` → `CLOSED`.<br>• Ma trận lệnh hợp lệ theo từng trạng thái + các cờ khóa (`is_searching_match`, `is_paused`, `rematch_available`). | ✅ **100%** (Mục 4 `protocol_ndjson.md`) | Xuất sơ đồ trạng thái (Mục 2.2) đưa vào Slide & `Group11.docx` | **A (Hiếu)** |
-| **4** | **Sơ đồ Tuần tự Gói tin (Sequence Diagrams)** | • **5 sơ đồ tuần tự** chỉ rõ từng gói JSON giữa `Client 1 ↔ Server C ↔ PostgreSQL ↔ Client 2` cho cả luồng chuẩn và luồng lỗi/mất mạng. | ✅ Đã dựng sẵn đủ 5 sơ đồ ở Mục 2.4 | Xuất hình 5 sơ đồ ở Mục 2.4 đưa vào Slide & `Group11.docx` | **A + B** |
-| **5** | **Thiết kế Cơ sở dữ liệu (ERD & Schema Vật lý)** | • Sơ đồ **ERD** 3 bảng `users`, `matches`, `match_moves` (`PK`, `FK`, `CHECK`, `INDEX`).<br>• Tài khoản seed `BOT_*`, băm mật khẩu `crypt_r` SHA-512 + salt `/dev/urandom`, biên Transaction lúc kết thúc ván. | ✅ **100%** (`database/schema.sql` + ERD Mục 2.3) | Chạy `schema.sql` trên PostgreSQL thật + đưa sơ đồ ERD Mục 2.3 vào Slide & `Group11.docx` | **B (Hoàng)** |
+| **3** | **Máy Trạng thái (State Machine)** | • Sơ đồ chuyển trạng thái `CONNECTED` → `IDLE` ↔ `IN_ROOM` → `IN_GAME` → `IDLE` → `CLOSED`.<br>• Ma trận lệnh hợp lệ theo từng trạng thái + các cờ khóa (`is_searching_match`, `is_paused`, `rematch_available`). | ✅ **100%** (Mục 4 `protocol_ndjson.md`) | Xuất sơ đồ trạng thái (Mục 2.2) đưa vào Slide & `Group10.docx` | **A (Hiếu)** |
+| **4** | **Sơ đồ Tuần tự Gói tin (Sequence Diagrams)** | • **5 sơ đồ tuần tự** chỉ rõ từng gói JSON giữa `Client 1 ↔ Server C ↔ PostgreSQL ↔ Client 2` cho cả luồng chuẩn và luồng lỗi/mất mạng. | ✅ Đã dựng sẵn đủ 5 sơ đồ ở Mục 2.4 | Xuất hình 5 sơ đồ ở Mục 2.4 đưa vào Slide & `Group10.docx` | **A + B** |
+| **5** | **Thiết kế Cơ sở dữ liệu (ERD & Schema Vật lý)** | • Sơ đồ **ERD** 3 bảng `users`, `matches`, `match_moves` (`PK`, `FK`, `CHECK`, `INDEX`).<br>• Tài khoản seed `BOT_*`, băm mật khẩu `crypt_r` SHA-512 + salt `/dev/urandom`, biên Transaction lúc kết thúc ván. | ✅ **100%** (`database/schema.sql` + ERD Mục 2.3) | Chạy `schema.sql` trên PostgreSQL thật + đưa sơ đồ ERD Mục 2.3 vào Slide & `Group10.docx` | **B (Hoàng)** |
 | **6** | **Thiết kế Module, Struct RAM & Thuật toán** | • Sơ đồ 7 file `.h` phía C & 5 module Python.<br>• Các struct trong RAM (`ClientConn`, `ClientSession`, `Match`, `ProtocolBoardState`).<br>• 3 thuật toán: Kiểm tra 4 quân thắng $O(1)$, tính ELO $K=32$ (PvP & Cách A vs Bot + cửa sổ tìm trận), Bot Minimax Alpha-Beta ($\le 150\text{ms}$). | 🟡 Đã có chữ ký trong `PLAN.md` Mục 3.2 | Tạo thật đủ 7 file `.h` trong `server_c/` + trình bày công thức/thuật toán lên Slide | **B (Hoàng)** |
 | **7** | **Thiết kế Giao diện & Luồng Màn hình (UI Wireframes)** | • Sơ đồ chuyển màn hình (Screen Flow) + **Hình ảnh Wireframe/Mockup của đủ 4 màn hình** (`Auth`, `Lobby`, `Board 6×7`, `Replay`) và các Popup (`CHALLENGED`, `PAUSED`, `GAME_OVER`). | ❌ **Đang thiếu hình ảnh** | Dựng khung `CustomTkinter` tĩnh (hoặc Figma) theo bố cục Mục 2.5 rồi chụp màn hình đưa vào Slide | **C (Hào)** |
 | **8** | **Prototype / Demo Bước đầu** *(Điểm cộng lớn)* | • Minh chứng thiết kế hoàn toàn chạy được trên thực tế (không chỉ nằm trên giấy). | 🟡 Đã có `protocol.h`, `Makefile`, `schema.sql` | Demo ngắn 2 phút: PostgreSQL đã tạo bảng + Server C chạy `poll()` bắt `PING`/tách dòng qua `nc` + khung GUI Python chuyển được 4 màn hình | **Cả nhóm** |
@@ -29,7 +29,7 @@
 ## 2. Bộ Sơ đồ Thiết kế Chuẩn (Xuất Trực tiếp sang Slide & Báo cáo Word)
 
 > [!TIP]
-> Có thể mở file này trực tiếp trong VS Code / GitHub / Mermaid Live Editor (`mermaid.live`) để xuất các sơ đồ dưới đây ra ảnh PNG/SVG độ phân giải cao chèn vào `Connect-Four-Group-11.odp` và `Group11.docx`.
+> Có thể mở file này trực tiếp trong VS Code / GitHub / Mermaid Live Editor (`mermaid.live`) để xuất các sơ đồ dưới đây ra ảnh PNG/SVG độ phân giải cao chèn vào `Connect-Four-Group-10.odp` và `Group10.docx`.
 
 ### 2.1 Kiến trúc Xử lý Đồng thời I/O (Server `poll()` Loop & Client 2-Thread Queue)
 
@@ -372,7 +372,7 @@ flowchart LR
 
 | Slide | Tiêu đề Slide | Nội dung cốt lõi trên Slide | Người soạn & trình bày |
 |:-:|---|---|---|
-| **1** | Trang bìa | Connect Four Online — Báo cáo Tiến độ Lần 2 (Full System Design) — Nhóm 11 | Cả nhóm |
+| **1** | Trang bìa | Connect Four Online — Báo cáo Tiến độ Lần 2 (Full System Design) — Nhóm 10 | Cả nhóm |
 | **2** | Tổng quan Tiến độ Lần 1 → Lần 2 | Những gì đã chốt 100%: Giao thức v2.1, DB Schema, Hợp đồng 7 module C, Prototype khung | **C (Hào)** |
 | **3** | Kiến trúc Tổng thể Hệ thống | Mô hình Authoritative Server: Python GUI ⇄ TCP NDJSON Port 5000 ⇄ C11 Server ⇄ PostgreSQL | **A (Hiếu)** |
 | **4** | Thiết kế I/O Phía Server C | Vòng lặp đơn luồng `poll()`, Non-blocking TCP, Stream Framing `4096B`, `POLLOUT` Write Buffer & `closing` | **A (Hiếu)** |
@@ -399,12 +399,12 @@ flowchart LR
 
 1. **Thành viên A — Trần Trung Hiếu:**
    - Viết `server_c/network.h`, `server_c/lobby.h` và code chạy thật phần lõi `main.c` + `network.c` (`A-01` → `A-04` + phản hồi `PING` / bắt lỗi JSON `107` / tràn dòng `108`) để có **Server C chạy thật** khi demo.
-   - Xuất các sơ đồ Mục 2.1, 2.2, 2.4 (Sơ đồ 1 & 5) và hoàn thiện **Slides 3, 4, 6, 7, 8, 9** + phần nội dung tương ứng trong `Group11.docx`.
+   - Xuất các sơ đồ Mục 2.1, 2.2, 2.4 (Sơ đồ 1 & 5) và hoàn thiện **Slides 3, 4, 6, 7, 8, 9** + phần nội dung tương ứng trong `Group10.docx`.
 
 2. **Thành viên B — Nguyễn Đức Hoàng:**
    - Viết đủ 5 file header còn lại (`database.h`, `game_engine.h`, `elo.h`, `ai_bot.h`, `match.h`) khớp `PLAN.md` Mục 3.2 để `make` biên dịch trơn tru.
    - Cài PostgreSQL, chạy `database/schema.sql`, chụp ảnh `\dt` và `SELECT id, username, elo, is_bot FROM users;` chứng minh CSDL đã sẵn sàng.
-   - Xuất sơ đồ ERD Mục 2.3, Sequence 2, 3, 4 và hoàn thiện **Slides 10, 11, 12, 13, 14** + phần nội dung tương ứng trong `Group11.docx`.
+   - Xuất sơ đồ ERD Mục 2.3, Sequence 2, 3, 4 và hoàn thiện **Slides 10, 11, 12, 13, 14** + phần nội dung tương ứng trong `Group10.docx`.
 
 3. **Thành viên C — Phạm Song Hào:**
    - Dựng khung giao diện `CustomTkinter` cho đủ 4 màn hình (`gui_auth.py`, `gui_lobby.py`, `gui_board.py`, `gui_replay.py`) theo đúng checklist Mục 2.5 + `mock_server.py` gọn nhẹ để bấm chuyển qua lại giữa các màn hình.
