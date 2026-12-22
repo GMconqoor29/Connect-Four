@@ -1,8 +1,8 @@
-# Connect Four Online (Nhóm 11)
+# Connect Four Online (Nhóm 10)
 
 Ứng dụng game đối kháng theo lượt **Connect Four Online** (bàn cờ cố định 6 hàng × 7 cột) sử dụng giao thức tầng ứng dụng **NDJSON v2.1** trên nền **TCP**.
 
-## Thành viên Nhóm 11
+## Thành viên Nhóm 10
 - **A - Trần Trung Hiếu (20235934):** Network, `poll()`, Session, Lobby (`server_c/src/`, `server_c/include/`: `main.c`, `network.[hc]`, `lobby.[hc]`)
 - **B - Nguyễn Đức Hoàng (20235938):** Game Engine, Match Lifecycle, ELO, Bot AI, PostgreSQL Database (`server_c/src/`, `server_c/include/`: `game_engine.[hc]`, `match.[hc]`, `elo.[hc]`, `ai_bot.[hc]`, `database.[hc]`)
 - **C - Phạm Song Hào (20235930):** Client GUI (CustomTkinter), Network Thread, Mock Server & Replay (`client_python/`)

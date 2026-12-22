@@ -2,7 +2,7 @@
  * @file protocol.h
  * @brief Application-layer protocol definition for Connect Four Online (NDJSON over TCP).
  *
- * Nhóm 11:
+ * Nhóm 10:
  *  - Trần Trung Hiếu  (20235934)
  *  - Phạm Song Hào    (20235930)
  *  - Nguyễn Đức Hoàng (20235938)

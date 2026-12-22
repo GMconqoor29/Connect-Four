@@ -33,6 +33,6 @@ def convert_from_path(pdf_path,dpi,fmt,thread_count,output_folder,paths_only,out
 renderer.convert_to_pdf=convert_to_pdf
 renderer.convert_from_path=convert_from_path
 for source,out in [(ROOT/'docs/report2/Phase2_B_Report.docx',ROOT/'build/report2/render_part_b'),
-                   (ROOT/'docs/reports/Group11.docx',ROOT/'build/report2/render_group11')]:
+                   (ROOT/'docs/reports/Group10.docx',ROOT/'build/report2/render_group10')]:
     pages=renderer.rasterize(str(source),str(out),120,False,False)
     print(source.name,len(pages),'pages',flush=True)

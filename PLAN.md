@@ -1,6 +1,6 @@
 # Connect Four Online — Kế hoạch Triển khai Chi tiết & Khung Công việc 3 Thành viên (v2.1)
 
-**Nhóm 11:**
+**Nhóm 10:**
 - **Thành viên A — Trần Trung Hiếu (20235934):** Server Network (`poll()`, non-blocking TCP, NDJSON framing, deferred close), Session, Auth Handlers, Lobby, Challenge, Room, ELO Matchmaking & Routing.
 - **Thành viên B — Nguyễn Đức Hoàng (20235938):** PostgreSQL Database (`libpq`), Password Hashing (`crypt_r`), Game Engine (6×7), ELO, Match Lifecycle & Bot AI (có thể phối hợp `ai_bot.c` cùng A ở M5).
 - **Thành viên C — Phạm Song Hào (20235930):** Client Python (`CustomTkinter`), Network Thread & Queue, Lightweight Mock Server, Game Controls UI & Match Replay.
@@ -422,7 +422,7 @@ Phụ trách: Toàn bộ thư mục `client_python/`.
 - Kiểm thử thực tế 2–3 máy qua mạng LAN.
 
 ### Giai đoạn M7 — Báo cáo Kỹ thuật, Slide Bảo vệ & Video Demo
-- Cập nhật `README.md`, hoàn thiện báo cáo `docs/reports/Group11.docx` và slide thuyết trình (kiến trúc `poll()` đơn luồng, NDJSON framing, DB-first transaction, Minimax Alpha-Beta, các giới hạn thiết kế chủ đích).
+- Cập nhật `README.md`, hoàn thiện báo cáo `docs/reports/Group10.docx` và slide thuyết trình (kiến trúc `poll()` đơn luồng, NDJSON framing, DB-first transaction, Minimax Alpha-Beta, các giới hạn thiết kế chủ đích).
 - Quay video demo dự phòng và chuẩn bị kịch bản demo trực tiếp.
 
 ---
@@ -443,7 +443,7 @@ Phụ trách: Toàn bộ thư mục `client_python/`.
 
 ### 8.1 Đối chiếu Yêu cầu Đề bài (`docs/General Requirement.txt`)
 
-| Hạng mục chấm điểm | Thang điểm | Giải pháp kỹ thuật của Nhóm 11 | Mốc hoàn thành | Phụ trách |
+| Hạng mục chấm điểm | Thang điểm | Giải pháp kỹ thuật của Nhóm 10 | Mốc hoàn thành | Phụ trách |
 |---|---:|---|:-:|---|
 | **Stream handling** | 1 | Buffer đọc từng kết nối, tách `\n`, xử lý dính/tách gói TCP, xả dòng > 4096B (`ERR 108`) | **M1** | **A** (`network.c`) |
 | **Socket I/O trên server** | 2 | Non-blocking TCP + `poll()` đơn luồng, write buffer `POLLOUT`, deferred close | **M1** | **A** (`network.c`, `main.c`) |
