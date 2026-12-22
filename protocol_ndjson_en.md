@@ -1,6 +1,6 @@
 # Application-Layer Protocol Specification: Connect Four Online (NDJSON)
 
-Group 11. Protocol version: **2.1** (standardized PostgreSQL match creation ordering, pre-login keep-alive, `LOGIN` credential-first check, and 32 edge-case catalog)
+Group 10. Protocol version: **2.1** (standardized PostgreSQL match creation ordering, pre-login keep-alive, `LOGIN` credential-first check, and 32 edge-case catalog)
 
 This document is the shared standard between the **server (C)** and the **client (Python)**. Any change must be agreed on by the whole group and updated here before coding.
 

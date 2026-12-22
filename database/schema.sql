@@ -1,5 +1,5 @@
 -- ============================================================================
--- Connect Four Online - PostgreSQL Database Schema (Group 11)
+-- Connect Four Online - PostgreSQL Database Schema (Group 10)
 -- Usage: psql -U <username> -d <dbname> -f database/schema.sql
 -- ============================================================================
 
