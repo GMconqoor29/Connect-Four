@@ -45,7 +45,7 @@ class ConnectFourApp(ctk.CTk):
 
     POLL_INTERVAL_MS = 50
 
-    def __init__(self, *, show_server_fields: bool = False) -> None:
+    def __init__(self, *, show_server_fields: bool = True) -> None:
         super().__init__()
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
